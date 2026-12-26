@@ -24,12 +24,12 @@ A free Mac app that reads and changes the ICS settings of Kyosho Mini-Z cars. No
 | MA-030 EVO2 | Works | Works |
 | MR-04 EVO2 | Works | Works |
 
-Each was tried on one or two real cars. Other models are untested. If you try one, please [tell us how it went](https://github.com/erayaydogdu/miniz-settings/issues).
+Each was tried on one or two real cars. Other models are untested. If you try one, please [tell us how it went](https://github.com/erayaydogdu/miniz-ics-settings/issues).
 
 ## Install
 You need macOS 14 or later. The app is built for Apple chip and Intel Macs, but has not been tried on an Intel Mac yet.
 
-1. Download the `.dmg` from [Releases](https://github.com/erayaydogdu/miniz-settings/releases) and open it.
+1. Download the `.dmg` from [Releases](https://github.com/erayaydogdu/miniz-ics-settings/releases) and open it.
 2. Drag **Mini-Z Settings** onto **Applications**.
 3. Open it. macOS blocks it the first time, because the app is not registered with Apple.
 4. Open **System Settings > Privacy & Security**, scroll down and press **Open Anyway**. You do this once.
@@ -66,7 +66,7 @@ To load a saved setup, pick it on the left and press **Use on connected car…**
 | Nothing came back, not even our own signal | The app expects to hear its own signal back on the one wire. Check the adapter's wiring. |
 | Plug in the USB adapter | Try another USB cable, since many only charge. Your adapter may need a driver. |
 
-The same help is in the app under **Help**. Still stuck? [Open an issue](https://github.com/erayaydogdu/miniz-settings/issues) with the message, your car and your adapter.
+The same help is in the app under **Help**. Still stuck? [Open an issue](https://github.com/erayaydogdu/miniz-ics-settings/issues) with the message, your car and your adapter.
 
 ## Build it yourself
 Needs Xcode. The first command runs the tests on a simulated car and builds the app. The second packs the `.dmg` into `dist`.

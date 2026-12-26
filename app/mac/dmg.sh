@@ -19,7 +19,7 @@ Mini-Z Settings
    and press "Open Anyway".
 
 First steps: Help > Mini-Z Settings Help
-Project page: https://github.com/erayaydogdu/miniz-settings
+Project page: https://github.com/erayaydogdu/miniz-ics-settings
 
 Not made or approved by Kyosho. Use at your own risk.
 T

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-let projectPage = URL(string: "https://github.com/erayaydogdu/miniz-settings")!
+let projectPage = URL(string: "https://github.com/erayaydogdu/miniz-ics-settings")!
 
 struct GuideView: View {
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
