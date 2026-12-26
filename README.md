@@ -1,10 +1,10 @@
 <p align="center"><img src="docs/icon.png" width="128" alt=""></p>
 
-# Mini-Z Settings
+# Mini-Z Settings: Kyosho Mini-Z ICS for Mac
 
-A free Mac app that reads and changes the ICS settings of Kyosho Mini-Z cars. No Windows PC needed.
+A free, open source Mac app that reads and changes the ICS (I.C.S.) settings of Kyosho Mini-Z RC cars: **MR-03 VE**, **MR-04 EVO2** and **MA-030 EVO2** (AWD). It does on macOS what Kyosho's ICS manager programs do on Windows, so you can tune your car without a Windows PC.
 
-![The settings of a car, with graphs](docs/settings.png)
+![Mini-Z Settings on a Mac, showing the steering, throttle and gyro settings of an MA-030 EVO2 with graphs](docs/settings.png)
 
 > [!WARNING]
 > This is a hobby project, not made or approved by Kyosho. Writing with an adapter not made by Kyosho could damage the car's board, and so could wrong wiring. Use it at your own risk.
@@ -67,6 +67,15 @@ To load a saved setup, pick it on the left and press **Use on connected car…**
 | Plug in the USB adapter | Try another USB cable, since many only charge. Your adapter may need a driver. |
 
 The same help is in the app under **Help**. Still stuck? [Open an issue](https://github.com/erayaydogdu/miniz-ics-settings/issues) with the message, your car and your adapter.
+
+## Questions
+**Can I change Mini-Z ICS settings on a Mac?** Yes, that is what this app is for. You need a USB adapter for the car's ICS plug.
+
+**Do I need Kyosho's ICS USB adapter?** No particular one is required, but it must show up as a serial port on your Mac. Kyosho's own adapter has not been tried yet.
+
+**Does it work with the MR-03 EVO, MR-03 Sports, MA-020 or Mini-Z Buggy?** Not tested. If the app does not recognise the car, it says so and writes nothing.
+
+**Is there a Windows, iPhone or Android version?** No, only macOS.
 
 ## Build it yourself
 Needs Xcode. The first command runs the tests on a simulated car and builds the app. The second packs the `.dmg` into `dist`.
