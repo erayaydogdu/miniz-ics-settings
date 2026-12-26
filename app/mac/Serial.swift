@@ -1,0 +1,105 @@
+import Foundation
+
+func adapterPorts() -> [String] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? [])
+        .filter { $0.hasPrefix("cu.usbserial") }.sorted().map { "/dev/" + $0 }
+}
+
+final class SerialPort {
+    private let fd: Int32
+    init(_ path: String) throws {
+        fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+        guard fd >= 0 else { throw ICSError.port(String(cString: strerror(errno))) }
+        var t = termios()
+        guard tcgetattr(fd, &t) == 0 else { let e = errno; close(fd); throw ICSError.port(String(cString: strerror(e))) }
+        cfmakeraw(&t)                                   // 8 data bits, no parity
+        t.c_cflag &= ~tcflag_t(CSTOPB | CRTSCTS)        // 1 stop bit, no flow control
+        t.c_cflag |= tcflag_t(CREAD | CLOCAL)
+        cfsetspeed(&t, speed_t(B9600))
+        guard tcsetattr(fd, TCSANOW, &t) == 0 else { let e = errno; close(fd); throw ICSError.port(String(cString: strerror(e))) }
+    }
+    deinit { close(fd) }
+
+    func ask(_ cmd: ReadCommand, timeout: TimeInterval = 1) throws -> [UInt8] {
+        try exchange([cmd.byte], replyLength: cmd.length, timeout: timeout)
+    }
+
+    func exchange(_ message: [UInt8], replyLength: Int, timeout: TimeInterval) throws -> [UInt8] {
+        tcflush(fd, TCIOFLUSH)
+        guard write(fd, message, message.count) == message.count else { throw ICSError.port("sending failed. Is it still plugged in?") }
+        var got: [UInt8] = []
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end && got.count < replyLength {
+            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            guard poll(&p, 1, 50) > 0 else { continue }
+            var buf = [UInt8](repeating: 0, count: 256)
+            let n = read(fd, &buf, buf.count)
+            if n > 0 { got += buf[0..<n] }
+            else if n == 0 || errno != EAGAIN { throw ICSError.port("it was disconnected.") }
+        }
+        return got
+    }
+}
+
+func readCar(_ model: Model, port path: String, pause: TimeInterval = 0.5) throws -> Backup {
+    try readCar(model, on: SerialPort(path), pause: pause)
+}
+
+private func readCar(_ model: Model, on port: SerialPort, pause: TimeInterval) throws -> Backup {
+    var blocks: [String: String] = [:]
+    for cmd in model.reads {
+        var last: Error?
+        for _ in 0..<3 {
+            do {
+                blocks[cmd.block] = hex(try payload(from: port.ask(cmd), cmd, model))
+                last = nil
+            } catch { last = error }
+            Thread.sleep(forTimeInterval: pause)
+            if last == nil || !cmd.required { break }
+        }
+        if let last, cmd.required { throw last }
+    }
+    return Backup(model: model, date: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded()), blocks: blocks)
+}
+
+enum WriteOutcome {
+    case verified(Backup)              // read back and exactly as intended
+    case different(Backup)             // read back, but not as intended
+    case unknown(String)               // could not be read back
+}
+
+/// MR-03 VE only. Re-reads the car, saves that as a backup, writes only the blocks that change, then reads back.
+/// Throws only while nothing has been written. A write is never repeated automatically.
+func writeCar(shown: Backup, edits: Edits, port path: String, pause: TimeInterval = 0.5, ackTimeout: TimeInterval = 1.5,
+              saveBackup: (Backup) throws -> Void) throws -> WriteOutcome {
+    guard shown.model == .ve else { throw ICSError.notWritable }
+    let port = try SerialPort(path)
+    let now = try readCar(.ve, on: port, pause: pause)
+    let main = ["steering", "throttle"]
+    guard main.allSatisfy({ now.blocks[$0] == shown.blocks[$0] }) else { throw ICSError.carChanged }
+    let target = try now.applying(edits)
+    var messages: [[UInt8]] = []
+    for (block, command) in [("steering", UInt8(0xD5)), ("throttle", UInt8(0xB5))] where target.blocks[block] != now.blocks[block] {
+        guard let body = target.bytes(block), let read = Model.ve.reads.first(where: { $0.block == block }) else { throw ICSError.badValue(block) }
+        try validate(body, read, .ve)
+        messages.append([command] + body)
+    }
+    guard !messages.isEmpty else { return .verified(now) }
+    try saveBackup(now)
+
+    var problem: String?
+    for m in messages {
+        do {
+            let r = try port.exchange(m, replyLength: m.count + 1, timeout: ackTimeout)
+            if r != m + [0x06] { problem = "The car did not confirm the write." }
+        } catch { problem = error.localizedDescription }
+        Thread.sleep(forTimeInterval: pause)
+        if problem != nil { break }
+    }
+    do {
+        let after = try readCar(.ve, on: port, pause: pause)
+        return main.allSatisfy { after.blocks[$0] == target.blocks[$0] } ? .verified(after) : .different(after)
+    } catch {
+        return .unknown([problem, error.localizedDescription].compactMap { $0 }.joined(separator: " "))
+    }
+}

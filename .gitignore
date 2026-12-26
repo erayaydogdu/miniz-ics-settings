@@ -1,0 +1,13 @@
+.DS_Store
+# Other people's software and what was extracted from it: do not publish
+original/
+analysis/
+android apps/
+screens/
+# Build output
+*.app/
+build/
+obj/
+out/
+bin/
+__pycache__/

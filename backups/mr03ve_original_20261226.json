@@ -1,0 +1,9 @@
+{
+  "blocks" : {
+    "chassis" : "5a 00 1f 6b ff ff ff 00 52 03 02 52 7e ff ff 01 07",
+    "steering" : "5a ff ff 08 03 02 ff bc 44 88 78 ff 2c 05 b4 3c 84",
+    "throttle" : "5a 7f c5 39 00 01 1e 82 19 1e 64 00 12 0b 0a 0c 46"
+  },
+  "date" : "2026-12-26T10:08:54Z",
+  "model" : "ve"
+}
