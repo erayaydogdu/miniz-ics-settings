@@ -6,7 +6,7 @@ A small Mac app that reads and changes the ICS settings of Kyosho Mini-Z cars th
 |---|---|---|
 | MR-03 VE | Works on a real car | Works on a real car (one small write so far) |
 | MA-030 EVO2 | Works on a real car | Works on a real car (one small write so far) |
-| MR-04 EVO2 | Not tried on a real car yet | Built, tested only on a simulated car |
+| MR-04 EVO2 | Works on a real car | Works on a real car (small test write) |
 
 Not made or approved by Kyosho. Writing with an adapter not made by Kyosho could damage the car's board. Use at your own risk.
 

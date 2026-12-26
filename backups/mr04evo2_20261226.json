@@ -1,0 +1,8 @@
+{
+  "blocks" : {
+    "steering" : "1e c8 1e 0a 03 32 06 06 ff ff 52 ff ff ff e1 46 e1 46 bc 59",
+    "throttle" : "04 01 14 7d 14 00 0e 0e 0a 04 5a ff 80 c8 57 33"
+  },
+  "date" : "2026-12-26T11:58:59Z",
+  "model" : "evo2"
+}

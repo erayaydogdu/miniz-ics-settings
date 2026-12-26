@@ -75,7 +75,7 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         check(ev["Steering/Power L"] == "3" && ev["Steering/Power H"] == "3" && ev["Steering/Damping"] == "Mid" && ev["Throttle/Motor"] == "Brushless"
               && ev["Throttle/Reverse"] == "On" && ev["Throttle/Curve"] == "Negative" && ev["Throttle/Maximum speed"] == "Normal"
               && ev["Gyro/Steering effect"] == "50%" && ev["Gyro/Throttle effect"] == "0%", "EVO2 made-up data is named correctly")
-        check(e.carName == "EVO2 (the car did not report its model)", "an EVO2 that does not report its model is not guessed")
+        check(e.carName == "MR-04 EVO2", "a car that never reports its model is an MR-04 EVO2, as in Kyosho's program")
         let ma = try Backup.decode(Data(contentsOf: file.deletingLastPathComponent().appendingPathComponent("ma030evo2_20261226.json")))
         let maWire: [UInt8: [UInt8]] = [0xC5: ma.bytes("steering")!, 0xC6: ma.bytes("throttle")!, 0xC7: ma.bytes("info")!]
         let maRead = try readCar(.evo2, port: pretendCar(maWire), pause: 0.01)
@@ -127,7 +127,9 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         var other = ve; other[0xC5] = try real.applying(["Steering/Punch": 3]).bytes("steering")!
         let c3 = WritableCar(other); refused(c3, .carChanged, "a different car is refused, nothing written") { try run(c3, ["Steering/Gain": 100]) }
         let c4 = WritableCar(ve); refused(c4, .badValue("Steering/Gain"), "a value outside Kyosho's list is refused, nothing written") { try run(c4, ["Steering/Gain": 77]) }
-        let c5 = WritableCar(ve); refused(c5, .notWritable, "an EVO2 that does not report its model is refused, nothing written") { try run(c5, [:], shown: e) }
+        var lost = ma; lost.blocks["info"] = nil
+        check(lost.carName == "EVO2 (model reply missing)", "an MA-030 whose model reply got lost is not called an MR-04")
+        let c5 = WritableCar(maWire, evo2: true); refused(c5, .notWritable, "a newer EVO2 whose model reply got lost is refused, nothing written") { try run(c5, ["Steering/Punch": 9], shown: lost) }
         let c6 = WritableCar(ve); refused(c6, nil, "no backup, no write") {
             try writeCar(shown: real, edits: ["Steering/Gain": 100], port: c6.path, pause: 0.01) { _ in throw ICSError.badFile("disk full") } }
         let both: Edits = ["Steering/Gain": 100, "Throttle/Curve": 10]
@@ -215,7 +217,21 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         let mf = try messy.applying(messy.factoryEdits())
         check(mf.blocks == (try ma.applying(["Throttle/Starting punch": 10, "Throttle/Reverse timing": 17])).blocks, "EVO2 factory settings: Kyosho's values, reverse timing and calibration untouched")
         check((try v10.factoryEdits()) == ["Throttle/Starting punch": 2], "EVO2 firmware 10 gets its own starting punch")
-        check((try? e.factoryEdits()) == nil, "no factory settings for a car that does not report its model")
+        check((try? lost.factoryEdits()) == nil, "no factory settings when the model reply got lost")
+
+        // Real MR-04 EVO2, which never answers the model question
+        let mr04 = try Backup.decode(Data(contentsOf: file.deletingLastPathComponent().appendingPathComponent("mr04evo2_20261226.json")))
+        let mrWire: [UInt8: [UInt8]] = [0xC5: mr04.bytes("steering")!, 0xC6: mr04.bytes("throttle")!]
+        check(try readAnyCar(port: pretendCar(mrWire), pause: 0.01).blocks == mr04.blocks && mr04.writable, "the real MR-04 EVO2 is read and can be edited")
+        check(mr04.fields.allSatisfy { $0.locked || $0.allows(mr04.value($0)!) }, "every value on the real MR-04 is one the app can also write back")
+        check(describe(mr04).flatMap(\.rows).contains(Row(name: "Maximum speed", value: "Normal")), "the MR-04 has maximum speed instead of motor type")
+        let o1 = WritableCar(mrWire, evo2: true)
+        if case .verified(let after) = try run(o1, ["Steering/Punch": 9, "Throttle/Maximum speed": 19], shown: mr04) {
+            check(o1.writes.map(\.first) == [0xD5, 0xD6] && o1.mem[0xC6]![7] == 19, "MR-04: steering and throttle edits are written and verified")
+            if case .verified(let r) = try run(o1, after.edits(toMatch: mr04), shown: after) { check(r.blocks == mr04.blocks, "MR-04: restore brings back every original byte") } else { check(false, "MR-04 restore") }
+        } else { check(false, "MR-04 write is verified") }
+        check((try? mr04.edits(toMatch: ma)) == nil && (try? ma.edits(toMatch: mr04)) == nil, "setups cannot be mixed between the MR-04 and the MA-030")
+        check(try mr04.applying(["Throttle/Starting punch": 30, "Steering/Punch": 4, "Throttle/Brake feeling": 40]).idBlock == mr04.idBlock, "tuning does not change how such a car is recognised")
         let mw = WritableCar(maWire, evo2: true)
         if case .verified = try run(mw, ma.factoryEdits(), shown: ma) { check(mw.mem[0xC6]![6] == 10, "EVO2 factory settings are written and verified") } else { check(false, "EVO2 factory write") }
 
@@ -240,6 +256,20 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         try g.move(g.setups[awd.id]!, to: Car(name: "x", kind: "MR-03 VE", idBlock: nil))
         check(g.setups[awd.id]?.count == 3, "garage: a setup cannot move to another car model")
 
+        // The car.json that version 0.7 wrote for an older car
+        let oldDir = tmp.appendingPathComponent("Garage/Old MR-04")
+        try FileManager.default.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try Data(#"{"id":"2C9BC94F-5769-42C1-99F7-348B282E566B","kind":"EVO2 (the car did not report its model)","name":"Old MR-04"}"#.utf8).write(to: oldDir.appendingPathComponent("car.json"))
+        let dir8 = tmp.appendingPathComponent("Garage/From 0.8")
+        try FileManager.default.createDirectory(at: dir8, withIntermediateDirectories: true)
+        try Data(#"{"id":"2C9BC94F-5769-42C1-99F7-348B282E566C","kind":"EVO2, older firmware","name":"From 0.8"}"#.utf8).write(to: dir8.appendingPathComponent("car.json"))
+        g.reload()
+        check(g.cars.first { $0.name == "From 0.8" }?.kind == mr04.carName, "garage: a car saved by version 0.8 still belongs to its model")
+        let oldCar = g.cars.first { $0.name == "Old MR-04" }!
+        check(g.match(mr04) == nil && oldCar.kind == mr04.carName, "garage: a car saved by version 0.7 still belongs to its model")
+        try g.learn(oldCar, from: mr04)
+        check(g.match(mr04)?.name == "Old MR-04", "garage: once chosen, such a car is recognised next time")
+
         if CommandLine.arguments.count > 2 {   // pictures of the window, drawn off screen
             _ = NSApplication.shared
             var sg = Garage(root: tmp.appendingPathComponent("shot"))
@@ -263,6 +293,17 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "live")
             store.edits = [:]; store.selection = .setup(rcp)
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "saved")
+            store.showLive(mr04)
+            let menu = NSHostingView(rootView: Sidebar(store: store).frame(width: 230, height: 500))
+            let menuWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 230, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+            menuWindow.contentView = menu
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            store.finish(.newCar(thenSave: false), "MR-04 box stock", includeOld: true)     // name it while the menu is on screen
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            let menuRep = menu.bitmapImageRepForCachingDisplay(in: menu.bounds)!
+            menu.cacheDisplay(in: menu.bounds, to: menuRep)
+            try menuRep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + "menu.png"))
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "mr04")
             store.showLive(real)
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "ve")
             try shot(HelpView(name: "Reverse timing", help: ma.help(ma.fields.first { $0.name == "Reverse timing" }!)!), 330, 300, "help")

@@ -15,7 +15,14 @@ struct SavedSetup: Identifiable, Equatable {
     var name: String { url.deletingPathExtension().lastPathComponent }
 }
 
-extension Backup { var idBlock: String? { blocks[model == .ve ? "chassis" : "info"] } }
+extension Backup {
+    /// What tells one car from another. Some EVO2 cars report nothing, so their calibration, which this app never changes, is used.
+    var idBlock: String? {
+        if let id = blocks[model == .ve ? "chassis" : "info"] { return id }
+        guard model == .evo2, let s = bytes("steering"), let t = bytes("throttle") else { return nil }
+        return "calibration " + hex(Array(s[14...18]) + [t[3], t[8], t[12], t[13]])
+    }
+}
 
 struct Garage {
     let root: URL             // holds "Garage" and, for backups without a car, "Backups"
@@ -35,7 +42,8 @@ struct Garage {
         cars = []; setups = [:]; folders = [:]
         for dir in contents(garageFolder) {
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("car.json")),
-                  let car = try? JSONDecoder().decode(Car.self, from: data), folders[car.id] == nil else { continue }
+                  var car = try? JSONDecoder().decode(Car.self, from: data), folders[car.id] == nil else { continue }
+            if ["EVO2 (the car did not report its model)", "EVO2, older firmware"].contains(car.kind) { car.kind = "MR-04 EVO2" }   // names used in 0.7 and 0.8
             cars.append(car); folders[car.id] = dir
             setups[car.id] = read(dir.appendingPathComponent("Setups"), automatic: false).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 + read(dir.appendingPathComponent("Automatic"), automatic: true).sorted { $0.backup.date > $1.backup.date }
@@ -89,6 +97,13 @@ struct Garage {
         var c = car; c.name = name
         try JSONEncoder().encode(c).write(to: old.appendingPathComponent("car.json"), options: .atomic)
         if old.lastPathComponent != Self.safe(name) { try fm.moveItem(at: old, to: free(garageFolder, Self.safe(name), ext: nil)) }
+        reload()
+    }
+    /// Remembers how to recognise a car that was saved without identification.
+    mutating func learn(_ car: Car, from b: Backup) throws {
+        guard car.idBlock == nil, car.kind == b.carName, let id = b.idBlock, let dir = folders[car.id] else { return }
+        var c = car; c.idBlock = id
+        try JSONEncoder().encode(c).write(to: dir.appendingPathComponent("car.json"), options: .atomic)
         reload()
     }
     func folder(for car: Car?, automatic: Bool) -> URL {

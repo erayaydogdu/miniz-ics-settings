@@ -41,7 +41,7 @@ enum ICSError: LocalizedError, Equatable {
         case .short(let got, let want): return "The reply was cut short (\(got) of \(want) bytes). Try again."
         case .checksum: return "The reply was damaged (check value is wrong). Try again."
         case .marker: return "The reply is not in the expected format. Try again."
-        case .notWritable: return "This app cannot write to this car, because it did not report a model and firmware version the app knows. Nothing was written."
+        case .notWritable: return "This app cannot write to this car, because its model or firmware is not one the app knows. Nothing was written."
         case .wrongCar(let name): return "This backup is from another car model (\(name))."
         case .carChanged: return "The car's settings are not the ones shown here. Nothing was written. Press Read car and try again."
         case .badValue(let name): return "The value for \(name) is not allowed. Nothing was written."
@@ -74,6 +74,10 @@ struct Backup: Codable, Equatable {
     var date: Date
     var blocks: [String: String]   // block name -> hex bytes, check byte included
 
+    /// Some cars never answer the model question. Kyosho's program then takes them as an MR-04 EVO2, version 1.
+    /// Their throttle byte 7 holds a maximum speed. Any other value there means a reply got lost.
+    var silentMR04: Bool { model == .evo2 && blocks["info"] == nil && [11, 14, 19].contains(bytes("throttle")?[7]) }
+
     /// The exact car, as it reports itself. EVO2 cars answer C7 with a firmware byte and a chassis byte.
     var carName: String {
         guard model == .evo2 else { return model.title }
@@ -81,7 +85,7 @@ struct Backup: Codable, Equatable {
         case 0: return "MR-04 EVO2"
         case 1: return "MA-030 EVO2"
         case let n?: return "EVO2 (unknown chassis type \(n))"
-        case nil: return "EVO2 (the car did not report its model)"
+        case nil: return silentMR04 ? "MR-04 EVO2" : "EVO2 (model reply missing)"
         }
     }
     /// Firmware version as Kyosho's program counts it; nil when the car does not report one.
@@ -214,7 +218,9 @@ extension Backup {
     /// EVO2 cars are written only when they report a chassis and firmware that Kyosho's program knows.
     var writable: Bool {
         guard model == .evo2 else { return true }
-        guard let chassis = bytes("info")?[10], let v = evo2Version else { return false }
+        guard let chassis = bytes("info")?[10], let v = evo2Version else {
+            return silentMR04
+        }
         return chassis <= 1 && (10...11).contains(v)
     }
 

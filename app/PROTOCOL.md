@@ -42,7 +42,7 @@ All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`descri
 ## Status (2026-12-26)
 - MR-03 VE read: works on the real car from the Mac app (FT232RL, one 1k resistor), values match the Android app.
 - MR-03 VE write: first small write on the real car from the Mac app worked (reported by the user, 2026-12-26). Both Kyosho's program and SettingVE send D5/B5 + 16 data + sum and expect echo + 06. Like Kyosho's program, the app re-reads the car and changes only the named settings; all other bytes stay as the car has them, also on restore.
-- MA-030 EVO2 read: works on the real car, including C7 (chassis 1, version byte 0x11). MR-04 EVO2: chassis 0 comes from Kyosho's program, not yet seen on a real car. EVO2 write: in the app for firmware 10 and 11. First small write on the real MA-030 (firmware 11) worked (reported by the user, 2026-12-26); MR-04 not tried yet.
+- MA-030 EVO2 read: works on the real car, including C7 (chassis 1, version byte 0x11). MR-04 EVO2: chassis 0 comes from Kyosho's program, not yet seen on a real car. EVO2 write: in the app for firmware 10 and 11. First small write on the real MA-030 (firmware 11) worked (reported by the user, 2026-12-26).
 - EVO2 version: Kyosho's program counts it as the version byte minus 6 (0 means 10). From version 10, throttle data byte 7 is motor type (low 4 bits: 0 Free, 1 Red, 2 Blue, 3 Green) and motor timing (high 4 bits, 0 to 7). Before that it is maximum speed.
 - EVO2 starting punch (throttle data byte 6) is 0 to 100 in Kyosho's program; the Android app shows it on its own scale.
 
@@ -55,3 +55,8 @@ All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`descri
 
 ## Telling the car types apart
 Both types answer C5. The VE sends 17 bytes after the echo (check = sum), the EVO2 sends 20 (check = inverted sum). The app reads C5 first to choose. Works on a real car (reported by the user, 2026-12-26).
+
+## EVO2 cars that do not answer C7 ("VER 1" in Kyosho's program)
+A real MR-04 EVO2 answered C5 and C6 but never C7 (three tries, 2026-12-26). Seven different pauses made no difference. Kyosho's programs then set version 1 and chassis type 0 (MR-04 EVO2), and so does the app: throttle byte 7 is maximum speed (19, 14 or 11) instead of motor type and timing. Writing uses the same D5 and D6 messages; a small test write on the real car worked (reported by the user, 2026-12-26). The app refuses to write when C7 is silent but byte 7 is not one of those three values.
+A first-generation MR-03 EVO might stay silent too and would then be shown as MR-04 EVO2; not tested.
+Such a car reports no ID, so the app recognises it by its calibration bytes.

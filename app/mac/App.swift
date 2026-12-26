@@ -110,6 +110,10 @@ enum Prompt: Identifiable {
             notice = edits.isEmpty ? "The car already has these settings." : "Filled in from \(s.name). Check the changes, then press Write to car."
         }
     }
+    func choose(_ c: Car) {
+        guard let live else { return }
+        attempt { try garage.learn(c, from: live); liveCar = garage.cars.first { $0.id == c.id } }
+    }
     func fillFactory() {
         guard let live, editable else { return }
         attempt {
@@ -196,12 +200,14 @@ struct Sidebar: View {
             }
             if !store.garage.unsorted.isEmpty { Section("Backups without a car") { automatic(store.garage.unsorted) } }
             if let o = store.opened { Section("Opened file") { Label(o.name, systemImage: "doc").tag(Selection.setup(o.url)) } }
-        }.listStyle(.sidebar).disabled(store.busy)
+        }.id(layout)      // a fresh list when rows move between cars: moving them left old rows on top of others
+            .listStyle(.sidebar).disabled(store.busy)
             .onChange(of: store.liveCar?.id) { _, id in if let id { opened[id] = true } }
             .safeAreaInset(edge: .bottom) {
                 Button("Open file…") { store.openPanel() }.disabled(store.busy).padding(10).frame(maxWidth: .infinity, alignment: .leading)
             }
     }
+    private var layout: [String] { [store.live == nil ? "" : "live", store.liveCar?.id.uuidString ?? ""] + store.garage.cars.map(\.id.uuidString) }
     private func onCar(_ text: String) -> some View {
         Label(text, systemImage: "cable.connector").fontWeight(.medium).tag(Selection.live)
     }
@@ -334,7 +340,7 @@ struct SettingsView: View {
                 HStack {
                     Text(store.liveCar?.name ?? b.carName).font(.title2.bold())
                     Menu(store.liveCar == nil ? "Which car is this?" : "Change") {
-                        ForEach(store.garage.cars.filter { $0.kind == b.carName }) { c in Button(c.name) { store.liveCar = c } }
+                        ForEach(store.garage.cars.filter { $0.kind == b.carName }) { c in Button(c.name) { store.choose(c) } }
                         Divider()
                         Button("New car…") { store.prompt = .newCar(thenSave: false) }
                     }.fixedSize().disabled(store.busy)

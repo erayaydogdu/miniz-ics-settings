@@ -77,11 +77,11 @@ private func readCar(_ model: Model, on port: SerialPort, pause: TimeInterval) t
         var last: Error?
         for _ in 0..<3 {
             do {
-                blocks[cmd.block] = hex(try payload(from: port.ask(cmd), cmd, model))
+                blocks[cmd.block] = hex(try payload(from: port.ask(cmd, timeout: cmd.required ? 1 : 0.5), cmd, model))
                 last = nil
             } catch { last = error }
             Thread.sleep(forTimeInterval: pause)
-            if last == nil || !cmd.required { break }
+            if last == nil || (model == .ve && !cmd.required) { break }   // the EVO2 model reply decides the layout, so ask again
         }
         if let last, cmd.required { throw last }
     }
