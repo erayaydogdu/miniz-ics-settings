@@ -16,11 +16,13 @@ struct SavedSetup: Identifiable, Equatable {
 }
 
 extension Backup {
-    /// What tells one car from another. Some EVO2 cars report nothing, so their calibration, which this app never changes, is used.
+    /// A hint for suggesting which saved car this is; the user confirms it. It never decides the model. The EVO2 model reply is the same for every car of one model and firmware,
+    /// so the calibration is added. This app never changes it, but another program could.
     var idBlock: String? {
-        if let id = blocks[model == .ve ? "chassis" : "info"] { return id }
-        guard model == .evo2, let s = bytes("steering"), let t = bytes("throttle") else { return nil }
-        return "calibration " + hex(Array(s[14...18]) + [t[3], t[8], t[12], t[13]])
+        guard model == .evo2 else { return blocks["chassis"] }
+        guard let s = bytes("steering"), let t = bytes("throttle") else { return nil }
+        let calibration = "calibration " + hex(Array(s[14...18]) + [t[3], t[8], t[12], t[13]])
+        return [blocks["info"], calibration].compactMap { $0 }.joined(separator: " ")
     }
 }
 
@@ -48,8 +50,19 @@ struct Garage {
             setups[car.id] = read(dir.appendingPathComponent("Setups"), automatic: false).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 + read(dir.appendingPathComponent("Automatic"), automatic: true).sorted { $0.backup.date > $1.backup.date }
         }
+        upgradeIDs()
         cars.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         unsorted = read(root.appendingPathComponent("Backups"), automatic: true).sorted { $0.backup.date > $1.backup.date }
+    }
+    /// Before 0.9 an EVO2 car was saved with its model reply only. Its own saved setups hold the rest.
+    private mutating func upgradeIDs() {
+        for i in cars.indices {
+            guard let old = cars[i].idBlock, cars[i].kind.contains("EVO2"), !old.contains("calibration"), let dir = folders[cars[i].id] else { continue }
+            let ids = Set((setups[cars[i].id] ?? []).filter { $0.backup.blocks["info"] == old }.compactMap(\.backup.idBlock))
+            guard ids.count == 1 else { continue }
+            cars[i].idBlock = ids.first
+            try? JSONEncoder().encode(cars[i]).write(to: dir.appendingPathComponent("car.json"), options: .atomic)
+        }
     }
     private func contents(_ dir: URL) -> [URL] {
         (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
@@ -74,7 +87,7 @@ struct Garage {
         return (1...).lazy.map(make).first { !fm.fileExists(atPath: $0.path) }!
     }
 
-    /// The one car whose identification matches. None when no car or several cars match.
+    /// The one car to suggest. None when no car or several cars match.
     func match(_ b: Backup) -> Car? {
         guard let id = b.idBlock else { return nil }
         let found = cars.filter { $0.kind == b.carName && $0.idBlock == id }
@@ -99,9 +112,9 @@ struct Garage {
         if old.lastPathComponent != Self.safe(name) { try fm.moveItem(at: old, to: free(garageFolder, Self.safe(name), ext: nil)) }
         reload()
     }
-    /// Remembers how to recognise a car that was saved without identification.
+    /// The user said which car this is, so remember how to recognise it.
     mutating func learn(_ car: Car, from b: Backup) throws {
-        guard car.idBlock == nil, car.kind == b.carName, let id = b.idBlock, let dir = folders[car.id] else { return }
+        guard car.kind == b.carName, let id = b.idBlock, id != car.idBlock, let dir = folders[car.id] else { return }
         var c = car; c.idBlock = id
         try JSONEncoder().encode(c).write(to: dir.appendingPathComponent("car.json"), options: .atomic)
         reload()

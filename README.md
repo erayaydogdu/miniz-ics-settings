@@ -21,9 +21,9 @@ Set the adapter to 3.3 V.
 The MA-030 EVO2 was read with the same adapter. The app detects which EVO2 model is connected.
 
 ## Use
-1. Switch the car on. For an MR-03 VE, hold the pairing button while doing so.
+1. Plug the cable into the car, then hold the car's pairing button while switching it on. This is the same for every model.
 2. Press **Read car**. The app recognises the car type.
-3. Name the car once. Save setups under it with **Save setup…**.
+3. Name the car once. Next time, confirm the car the app suggests. Save setups under it with **Save setup…**.
 4. Change settings, or pick a saved setup and press **Use on connected car…**. Then press **Write to car…** and confirm.
 
 **Factory settings…** fills in Kyosho's defaults for you to check before writing. EVO2 reverse timing is left alone, because its value depends on the radio.

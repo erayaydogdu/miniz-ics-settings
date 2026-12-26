@@ -37,7 +37,7 @@ enum ICSError: LocalizedError, Equatable {
         case .unknownCar(let n): return "The reply (\(n) bytes) was cut short, or this is not a car this app knows. Try again."
         case .silent: return "Nothing came back, not even our own signal. Check the wires on the adapter."
         case .notEcho: return "Unexpected signal on the wire. Check the wiring, then try again."
-        case .noAnswer: return "The adapter works, but the car did not answer. Check that the car is on and the plug is seated. An MR-03 VE must be switched on while holding its pairing button."
+        case .noAnswer: return "The adapter works, but the car did not answer. Switch the car off, then hold its pairing button while switching it on. If that does not help, check that the plug is fully in."
         case .short(let got, let want): return "The reply was cut short (\(got) of \(want) bytes). Try again."
         case .checksum: return "The reply was damaged (check value is wrong). Try again."
         case .marker: return "The reply is not in the expected format. Try again."

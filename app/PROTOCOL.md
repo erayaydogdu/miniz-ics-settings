@@ -2,6 +2,8 @@
 
 Line: 9600 baud, 8N1 (.NET defaults; the programs set no other values). One signal wire, so every sent byte is echoed back first.
 
+Settings mode: hold the car's pairing button while switching it on. Needed for every model (VE and EVO2), confirmed by the user on their cars. Otherwise only the echo comes back.
+
 ## MR-03 VE (MR-03VE Manager)
 | Action | Send | Reply after echo |
 |---|---|---|
@@ -59,4 +61,7 @@ Both types answer C5. The VE sends 17 bytes after the echo (check = sum), the EV
 ## EVO2 cars that do not answer C7 ("VER 1" in Kyosho's program)
 A real MR-04 EVO2 answered C5 and C6 but never C7 (three tries, 2026-12-26). Seven different pauses made no difference. Kyosho's programs then set version 1 and chassis type 0 (MR-04 EVO2), and so does the app: throttle byte 7 is maximum speed (19, 14 or 11) instead of motor type and timing. Writing uses the same D5 and D6 messages; a small test write on the real car worked (reported by the user, 2026-12-26). The app refuses to write when C7 is silent but byte 7 is not one of those three values.
 A first-generation MR-03 EVO might stay silent too and would then be shown as MR-04 EVO2; not tested.
-Such a car reports no ID, so the app recognises it by its calibration bytes.
+Such a car reports no ID, so the app can only suggest which saved car it is.
+
+## C7 is not a serial number
+Two real cars with firmware 11 (MA-030 and MR-04) sent the same C7 data except the chassis byte. No serial number has been found. The app suggests a saved car from C7 plus the calibration bytes (steering 14 to 18, throttle 3, 8, 12 and 13), and the user confirms it. The model never comes from calibration.

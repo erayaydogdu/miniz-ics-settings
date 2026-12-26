@@ -41,6 +41,8 @@ enum Prompt: Identifiable {
         guard case .setup(let url) = selection else { return nil }
         return allSetups.first { $0.url == url }
     }
+    /// A guess at which saved car is connected, until the user confirms it. Nothing is saved or written before that.
+    var suggested: Car? { liveCar == nil ? live.flatMap(garage.match) : nil }
     var onLive: Bool { selection == .live && live != nil }
     var backup: Backup? { onLive ? live : viewed?.backup }
     var editable: Bool { onLive && !liveStale && live?.writable == true }
@@ -64,8 +66,8 @@ enum Prompt: Identifiable {
         do { try work(); error = nil } catch { self.error = error.localizedDescription }
     }
     func showLive(_ b: Backup) {
+        if liveStale || live?.blocks != b.blocks { liveCar = nil }   // anything new: ask again which car it is
         live = b; liveStale = false; edits = [:]; selection = .live
-        liveCar = garage.match(b)
     }
     func read() {
         busy = true; error = nil; notice = nil
@@ -80,7 +82,7 @@ enum Prompt: Identifiable {
         }
     }
     func write() {
-        guard let shown = live, editable, !edits.isEmpty else { return }
+        guard let shown = live, editable, suggested == nil, !edits.isEmpty else { return }
         busy = true; error = nil; notice = nil
         let (edits, port, car) = (self.edits, self.port, liveCar)
         let folder = garage.folder(for: car, automatic: true)
@@ -169,7 +171,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             Sidebar(store: store).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
-        } detail: { DetailView(store: store) }
+        } detail: { DetailView(store: store).frame(minWidth: 900, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity) }   // content never decides the window size
             .frame(minWidth: 1180, minHeight: 760)
             .sheet(isPresented: $store.confirming) { ConfirmView(store: store) }
             .sheet(item: $store.prompt) { NameSheet(store: store, prompt: $0) }
@@ -187,7 +189,7 @@ struct Sidebar: View {
     var body: some View {
         List(selection: $store.selection) {
             if let live = store.live, store.liveCar == nil {
-                Section("Connected, not named yet") { onCar("\(live.carName) now") }
+                Section(store.suggested == nil ? "Connected, not named yet" : "Connected, please confirm") { onCar("\(live.carName) now") }
             }
             ForEach(store.garage.cars) { car in
                 let list = store.garage.setups[car.id] ?? [], connected = store.liveCar?.id == car.id
@@ -260,26 +262,26 @@ struct DetailView: View {
                     Picker("Adapter", selection: $store.port) { ForEach(store.ports, id: \.self) { Text($0) } }.labelsHidden().frame(maxWidth: 260)
                 } else { Text(store.port.isEmpty ? "Plug in the USB adapter" : "Adapter connected").font(.callout).foregroundStyle(.secondary).help(store.port) }
                 Spacer()
-                Button("Save setup…") { store.saveSetup() }.disabled(store.backup == nil).help("Saves these settings under a name in your garage")
+                Button("Save setup…") { store.saveSetup() }.disabled(store.backup == nil || (store.onLive && store.suggested != nil)).help("Saves these settings under a name in your garage")
                 Button(store.busy ? "Working…" : "Read car") { store.read() }.buttonStyle(.borderedProminent).disabled(store.port.isEmpty)
             }.disabled(store.busy)
             if let error = store.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(5).layoutPriority(1).help(error)
             }
-            if let notice = store.notice { Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+            if let notice = store.notice { Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(.green).lineLimit(5).layoutPriority(1) }
             Divider()
             if let b = store.backup { SettingsView(store: store, b: b) } else {
-                Text("Connect a car, switch it on, then press Read car.\nFor an MR-03 VE, hold the pairing button while switching it on.\nOr choose a saved setup on the left.")
+                Text("Connect a car, then hold its pairing button while switching it on.\nThen press Read car.\nOr choose a saved setup on the left.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if store.editable {
                 Divider()
                 HStack {
-                    Text(store.edits.isEmpty ? "No changes" : "Changes: \(store.edits.count)").foregroundStyle(.secondary)
+                    Text(store.suggested != nil ? "Confirm the car above before saving or writing" : store.edits.isEmpty ? "No changes" : "Changes: \(store.edits.count)").foregroundStyle(.secondary)
                     Spacer()
                     Button("Factory settings…") { store.fillFactory() }.help("Fills in Kyosho's default values for you to check. Nothing is written yet.")
                     Button("Undo changes") { store.edits = [:]; store.notice = nil }.disabled(store.edits.isEmpty)
-                    Button("Write to car…") { store.confirming = true }.disabled(store.edits.isEmpty || store.port.isEmpty)
+                    Button("Write to car…") { store.confirming = true }.disabled(store.edits.isEmpty || store.port.isEmpty || store.suggested != nil)
                 }.disabled(store.busy)
             } else if let s = store.viewed, store.live != nil {
                 Divider()
@@ -338,8 +340,11 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 3) {
             if store.onLive {
                 HStack {
-                    Text(store.liveCar?.name ?? b.carName).font(.title2.bold())
-                    Menu(store.liveCar == nil ? "Which car is this?" : "Change") {
+                    if let guess = store.suggested {
+                        Text("Is this \(guess.name)?").font(.title2.bold())
+                        Button("Yes") { store.choose(guess) }.buttonStyle(.borderedProminent).disabled(store.busy)
+                    } else { Text(store.liveCar?.name ?? b.carName).font(.title2.bold()) }
+                    Menu(store.suggested != nil ? "No, another car" : store.liveCar == nil ? "Which car is this?" : "Change") {
                         ForEach(store.garage.cars.filter { $0.kind == b.carName }) { c in Button(c.name) { store.choose(c) } }
                         Divider()
                         Button("New car…") { store.prompt = .newCar(thenSave: false) }

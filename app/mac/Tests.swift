@@ -270,6 +270,54 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         try g.learn(oldCar, from: mr04)
         check(g.match(mr04)?.name == "Old MR-04", "garage: once chosen, such a car is recognised next time")
 
+        // Two real cars with firmware 11 send the same model reply, apart from the model itself
+        var modded = mr04
+        modded.blocks = ["info": "00 01 06 29 0b bd 10 70 17 11 00 00 00 00 00 5f",
+                         "steering": "32 ff ff 0a 03 28 06 06 cf 07 52 ff ff ff e1 46 e1 46 a1 7a", "throttle": "04 32 14 5b 14 00 0a 12 0a 04 5a ff 80 c8 2f 4c"]
+        check(modded.carName == "MR-04 EVO2" && modded.writable && modded.fields.allSatisfy { $0.locked || $0.allows(modded.value($0)!) }, "the real MR-04 EVO2 with firmware 11 is read and can be edited")
+        var twin = modded; var os = modded.bytes("steering")!; os[18] = 0x82; os[19] = ~os.dropLast().reduce(0, &+); twin.blocks["steering"] = hex(os)
+        var g9 = Garage(root: tmp.appendingPathComponent("nine"))
+        let first = try g9.addCar("First", for: modded)
+        check(g9.match(modded)?.id == first.id && g9.match(twin) == nil, "garage: a second MR-04 with firmware 11 is not taken for the first")
+        let second = try g9.addCar("Second", for: twin)
+        check(g9.match(modded)?.id == first.id && g9.match(twin)?.id == second.id, "garage: both are recognised once named")
+        check(g9.match(try modded.applying(["Steering/Punch": 4, "Throttle/Starting punch": 30, "Throttle/Brake feeling": 80]))?.id == first.id, "garage: tuning does not hide a car")
+        // A car saved before 0.9, with and without a saved setup
+        _ = try g9.save(modded, name: "Start", car: first)
+        for name in ["First", "Second"] {
+            let url = g9.garageFolder.appendingPathComponent("\(name)/car.json")
+            var c = try JSONDecoder().decode(Car.self, from: Data(contentsOf: url)); c.idBlock = modded.blocks["info"]
+            try JSONEncoder().encode(c).write(to: url)
+        }
+        g9.reload()
+        check(g9.match(modded)?.id == first.id, "garage: a car saved before 0.9 is recognised through its saved setup")
+        check(g9.match(twin) == nil, "garage: without a saved setup it is asked for, not guessed")
+        try g9.learn(g9.cars.first { $0.name == "Second" }!, from: twin)
+        check(g9.match(twin)?.id == second.id, "garage: choosing it once is enough")
+
+        // The match is only a suggestion
+        let ask = Store(garage: Garage(root: tmp.appendingPathComponent("nine")))
+        ask.showLive(modded)
+        check(ask.liveCar == nil && ask.suggested?.name == "First", "a recognised car is suggested, not decided")
+        ask.port = "/dev/none"; ask.edits = ["Steering/Punch": 9]; ask.write()
+        check(!ask.busy, "nothing is written before the car is confirmed")
+        ask.choose(ask.suggested!)
+        check(ask.liveCar?.name == "First" && ask.suggested == nil, "confirming the car settles it")
+        ask.showLive(modded); check(ask.liveCar?.name == "First", "reading the same car again does not ask again")
+        ask.showLive(twin); check(ask.liveCar == nil && ask.suggested?.name == "Second", "another car asks again")
+
+        // Messages must not stretch the window (0.9 pushed everything out of view when a red message appeared)
+        _ = NSApplication.shared
+        for (what, text) in [("no message", nil), ("a message", ICSError.noAnswer.localizedDescription), ("a very long message", String(repeating: "A long message. ", count: 40))] as [(String, String?)] {
+            for reading in [nil, ma] {
+                let st = Store(garage: Garage(root: tmp.appendingPathComponent("nine")))
+                if let reading { st.showLive(reading) }
+                st.error = text; st.notice = text
+                let h = NSHostingController(rootView: DetailView(store: st)).sizeThatFits(in: .zero).height
+                check(h <= 700, "window content still fits with \(what), \(reading == nil ? "no car" : "car read") (needs \(Int(h)))")
+            }
+        }
+
         if CommandLine.arguments.count > 2 {   // pictures of the window, drawn off screen
             _ = NSApplication.shared
             var sg = Garage(root: tmp.appendingPathComponent("shot"))
@@ -288,7 +336,7 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
             let store = Store(garage: sg); store.showLive(ma)
             store.live = try ma.applying(["Steering/Power L": 40, "Steering/Punch": 8]); store.fillFactory()
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "factory")
-            store.showLive(ma)
+            store.showLive(ma); store.suggested.map(store.choose)
             store.edits = ["Throttle/Starting punch": 40, "Throttle/Motor time constant": 30, "Steering/Punch": 4, "Steering/Power L": 50]
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "live")
             store.edits = [:]; store.selection = .setup(rcp)
@@ -304,7 +352,11 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
             menu.cacheDisplay(in: menu.bounds, to: menuRep)
             try menuRep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + "menu.png"))
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "mr04")
-            store.showLive(real)
+            store.showLive(ma)
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "confirm")
+            let failed = Store(garage: sg); failed.error = ICSError.noAnswer.localizedDescription
+            try shot(HStack(spacing: 0) { Sidebar(store: failed).frame(width: 220); DetailView(store: failed) }, 1240, 900, "error")
+            store.showLive(real); store.suggested.map(store.choose)
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "ve")
             try shot(HelpView(name: "Reverse timing", help: ma.help(ma.fields.first { $0.name == "Reverse timing" }!)!), 330, 300, "help")
         }
