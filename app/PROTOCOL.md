@@ -7,7 +7,7 @@ Settings mode: hold the car's pairing button while switching it on. Needed for e
 ## MR-03 VE (MR-03VE Manager)
 | Action | Send | Reply after echo |
 |---|---|---|
-| Read chassis type (Android app only) | E5 | 16 data + checksum |
+| Read chassis type (not used by Kyosho's program) | E5 | 16 data + checksum |
 | Read steering | C5 | 16 data + checksum |
 | Read brushless ESC | A5 | 16 data + checksum |
 | Write steering | D5 + 16 data + checksum | 06 |
@@ -15,9 +15,7 @@ Settings mode: hold the car's pairing button while switching it on. Needed for e
 
 Checksum = low byte of the sum of the 16 data bytes. Data byte 0 is 0x5A. About 500 ms between messages.
 
-The Android app 'ICS SettingVE' 1.8 uses the same 9600 8N1 and the same commands. It accepts FTDI 0403:6001 (FT232R).
-
-## MR-04 EVO2 and MA-030 EVO2 (Kyosho V11_3 / V11_2; checked against Android 'EVO2 ICS Reader' 1.7)
+## MR-04 EVO2 and MA-030 EVO2 (Kyosho V11_3 / V11_2)
 | Action | Send | Reply after echo |
 |---|---|---|
 | Read throttle | C6 | 15 data + check byte |
@@ -26,27 +24,22 @@ The Android app 'ICS SettingVE' 1.8 uses the same 9600 8N1 and the same commands
 | Write steering | D5 + 19 data + check byte | 06 |
 | Write throttle | D6 + 15 data + check byte | 06 |
 
-Read check byte = inverted low byte of the sum of the data bytes. The write check byte uses the same rule (confirmed in Kyosho's program and the Android app).
-The PC program stops at 20 bytes on C5; the Android app requires 21 (echo + 20).
+Read check byte = inverted low byte of the sum of the data bytes. The write check byte uses the same rule (confirmed in Kyosho's program).
+Kyosho's program stops at 20 bytes on C5; the full reply is 21 (echo + 20).
 
-
-
-## EVO2 app 1.7 vs 1.9
-Message code is identical. One setting changed scale: throttle start punch (7th data byte of the D6 write). 1.7: value + 10. 1.9: value x 10 + 10. Use the 1.9 scale.
-
-## MR-03 VE byte map (app code + one real read; data byte 0 = 0x5A)
+## MR-03 VE byte map (data byte 0 = 0x5A)
 Steering (C5): 1 gain (ff=Strong), 2 speed (ff=Fast), 3 punch (8), 4 dead band (03=Wide), 5 damping (02=Smooth), 6 drive frequency (ff), 14 steering gyro gain (180), 15 throttle gyro gain (60).
 ESC (A5): 4 flag (00), 5 reverse timing (01="1"), 6 neutral brake (1e="1"), 7 battery save (82=Off), 9 motor time constant (1e="5"), 11 curve (00=Flat), 12 starting punch (12="5"), 13 max speed (0b=Over), 15 neutral range (0c=Wide).
 Other bytes: keep exactly as read. Only the values shown are known so far.
 
-All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`describe`). They come from Kyosho's programs and the Android apps. EVO2 reverse timing, battery limit and brake constant are shown raw.
+All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`describe`). EVO2 reverse timing, battery limit and brake constant are shown raw.
 
 ## Status (2026-12-26)
-- MR-03 VE read: works on the real car from the Mac app (FT232RL, one 1k resistor), values match the Android app.
-- MR-03 VE write: first small write on the real car from the Mac app worked (reported by the user, 2026-12-26). Both Kyosho's program and SettingVE send D5/B5 + 16 data + sum and expect echo + 06. Like Kyosho's program, the app re-reads the car and changes only the named settings; all other bytes stay as the car has them, also on restore.
+- MR-03 VE read: works on the real car from the Mac app (FT232RL, one 1k resistor).
+- MR-03 VE write: first small write on the real car from the Mac app worked (reported by the user, 2026-12-26). Kyosho's program sends D5/B5 + 16 data + sum and expects echo + 06. Like Kyosho's program, the app re-reads the car and changes only the named settings; all other bytes stay as the car has them, also on restore.
 - MA-030 EVO2 read: works on the real car, including C7 (chassis 1, version byte 0x11). MR-04 EVO2: chassis 0 comes from Kyosho's program, not yet seen on a real car. EVO2 write: in the app for firmware 10 and 11. First small write on the real MA-030 (firmware 11) worked (reported by the user, 2026-12-26).
 - EVO2 version: Kyosho's program counts it as the version byte minus 6 (0 means 10). From version 10, throttle data byte 7 is motor type (low 4 bits: 0 Free, 1 Red, 2 Blue, 3 Green) and motor timing (high 4 bits, 0 to 7). Before that it is maximum speed.
-- EVO2 starting punch (throttle data byte 6) is 0 to 100 in Kyosho's program; the Android app shows it on its own scale.
+- EVO2 starting punch (throttle data byte 6) is 0 to 100 in Kyosho's program.
 
 ## EVO2 write details (from Kyosho's program)
 - Order: D5 steering, wait for 06, about 800 ms, then D6 throttle, wait for 06.

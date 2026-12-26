@@ -18,13 +18,16 @@ A free, open source Mac app that reads and changes the ICS (I.C.S.) settings of 
 - Exports and opens setup files, so you can share them
 
 ## Cars
-| Car | Read | Write |
+| Car | Read and write | Notes |
 |---|---|---|
-| MR-03 VE | Works | Works |
-| MA-030 EVO2 | Works | Works |
-| MR-04 EVO2 | Works | Works |
+| MR-03 VE | ✅ Works | Tried on a real car |
+| MR-04 EVO2 | ✅ Works | Tried on real cars |
+| MA-030 EVO2 (AWD) | ✅ Works | Tried on a real car |
+| MA-020 VE (AWD) | 🟡 Should work, untested | Expected to work like the MR-03 VE. The app will show it as "MR-03 VE". |
+| MR-03 EVO, MA-030 EVO (first EVO generation) | ❓ Unknown | May be shown as an MR-04 EVO2. Read only, please do not write. |
+| Older brushed cars: MR-02, MR-03, MA-010, MA-015, MA-020, MB-010 Buggy | ❌ Not supported | The app only knows the settings of the brushless VE and EVO2 cars. |
 
-Each was tried on one or two real cars. Other models are untested. If you try one, please [tell us how it went](https://github.com/erayaydogdu/miniz-ics-settings/issues).
+Do you have a car marked 🟡 or ❓? Press **Read car** and [tell us what the app shows](https://github.com/erayaydogdu/miniz-ics-settings/issues). Reading changes nothing in the car.
 
 ## Install
 You need macOS 14 or later. The app is built for Apple chip and Intel Macs, but has not been tried on an Intel Mac yet.
@@ -73,7 +76,7 @@ The same help is in the app under **Help**. Still stuck? [Open an issue](https:/
 
 **Do I need Kyosho's ICS USB adapter?** No particular one is required, but it must show up as a serial port on your Mac. Kyosho's own adapter has not been tried yet.
 
-**Does it work with the MR-03 EVO, MR-03 Sports, MA-020 or Mini-Z Buggy?** Not tested. The app may take such a car for one it knows, for example an MR-03 EVO for an MR-04 EVO2. Reading is fine, but do not write if the app shows a different model than your car.
+**Does it work with the MR-03 EVO, MR-03 Sports, MA-020 or Mini-Z Buggy?** See the [car table](#cars). Reading is fine, but do not write if the app shows a different model than your car. The one exception is the MA-020 VE, which is expected to show as "MR-03 VE".
 
 **Is there a Windows, iPhone or Android version?** No, only macOS.
 
