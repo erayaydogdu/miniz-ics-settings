@@ -52,3 +52,6 @@ All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`descri
 - Throttle data byte 0: bit 1 = reverse off, bit 2 = brushless. Byte 14 = brake feeling (1 to 87). Byte 3 = low voltage limit and byte 8 = brake constant have no control in Kyosho's program.
 - Reverse timing (byte 1) counts radio signals. Kyosho's 50/100/150/200/250/300/400/500/700 ms steps: MHS 18 36 54 71 89 108 143 179 250; ASF 6 13 19 25 31 38 50 63 88; Flysky 17 33 50 67 83 100 133 167 233.
 - Kyosho's defaults for version 11 match the new MA-030 except starting punch (10; the car has 14), reverse timing (the car has 33) and steering center (128; the car has 130).
+
+## Telling the car types apart
+Both types answer C5. The VE sends 17 bytes after the echo (check = sum), the EVO2 sends 20 (check = inverted sum). The app reads C5 first to choose. Works on a real car (reported by the user, 2026-12-26).

@@ -2,11 +2,12 @@
 # Builds "Mini-Z Settings.app" next to this script's parent folder, after the tests pass.
 set -euo pipefail
 cd "$(dirname "$0")"
+SRC="Core.swift Serial.swift Help.swift Graphs.swift Garage.swift App.swift"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 APP="$TMP/Mini-Z Settings.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -parse-as-library Core.swift Serial.swift App.swift Tests.swift -o "$TMP/tests" & A=$!
-swiftc -O -parse-as-library -target "$(uname -m)-apple-macosx14.0" Core.swift Serial.swift App.swift Main.swift -o "$APP/Contents/MacOS/MiniZSettings" & B=$!
+swiftc -parse-as-library $SRC Tests.swift -o "$TMP/tests" & A=$!
+swiftc -O -parse-as-library -target "$(uname -m)-apple-macosx14.0" $SRC Main.swift -o "$APP/Contents/MacOS/MiniZSettings" & B=$!
 wait $A; wait $B
 "$TMP/tests" ../../backups/mr03ve_original_20261226.json ${1:+"$1"}
 cat > "$APP/Contents/Info.plist" <<'P'
@@ -17,7 +18,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>local.miniz.settings</string>
 <key>CFBundleExecutable</key><string>MiniZSettings</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4</string>
+<key>CFBundleShortVersionString</key><string>0.7</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

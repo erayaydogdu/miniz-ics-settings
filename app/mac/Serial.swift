@@ -45,6 +45,32 @@ func readCar(_ model: Model, port path: String, pause: TimeInterval = 0.5) throw
     try readCar(model, on: SerialPort(path), pause: pause)
 }
 
+/// Finds out which car type is connected, then reads it.
+func readAnyCar(port path: String, pause: TimeInterval = 0.5) throws -> Backup {
+    let port = try SerialPort(path)
+    let model = try detect(on: port, pause: pause)
+    Thread.sleep(forTimeInterval: pause)
+    return try readCar(model, on: port, pause: pause)
+}
+
+/// Both car types answer the steering read command (C5), with a different length and check rule.
+private func detect(on port: SerialPort, pause: TimeInterval) throws -> Model {
+    var last: Error = ICSError.noAnswer
+    for attempt in 0..<3 {
+        if attempt > 0 { Thread.sleep(forTimeInterval: pause) }
+        let reply = try port.exchange([0xC5], replyLength: 21, timeout: 0.6)
+        for model in Model.allCases {
+            guard let cmd = model.reads.first(where: { $0.byte == 0xC5 }), reply.count == cmd.length else { continue }
+            do { _ = try payload(from: reply, cmd, model); return model } catch { last = error }
+        }
+        if reply.isEmpty { last = ICSError.silent }
+        else if reply[0] != 0xC5 { last = ICSError.notEcho }
+        else if reply.count == 1 { last = ICSError.noAnswer }
+        else if !Model.allCases.contains(where: { m in m.reads.contains { $0.byte == 0xC5 && $0.length == reply.count } }) { last = ICSError.unknownCar(reply.count - 1) }
+    }
+    throw last
+}
+
 private func readCar(_ model: Model, on port: SerialPort, pause: TimeInterval) throws -> Backup {
     var blocks: [String: String] = [:]
     for cmd in model.reads {

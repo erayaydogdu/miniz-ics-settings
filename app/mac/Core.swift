@@ -29,17 +29,18 @@ struct ReadCommand {
 }
 
 enum ICSError: LocalizedError, Equatable {
-    case port(String), silent, notEcho, noAnswer, short(Int, Int), checksum, marker, badFile(String)
+    case port(String), unknownCar(Int), silent, notEcho, noAnswer, short(Int, Int), checksum, marker, badFile(String)
     case notWritable, wrongCar(String), carChanged, badValue(String)
     var errorDescription: String? {
         switch self {
         case .port(let why): return "Could not open the adapter: \(why)"
+        case .unknownCar(let n): return "The reply (\(n) bytes) was cut short, or this is not a car this app knows. Try again."
         case .silent: return "Nothing came back, not even our own signal. Check the wires on the adapter."
         case .notEcho: return "Unexpected signal on the wire. Check the wiring, then try again."
-        case .noAnswer: return "The adapter works, but the car did not answer. Check that the car is in setup mode and the plug is seated."
+        case .noAnswer: return "The adapter works, but the car did not answer. Check that the car is on and the plug is seated. An MR-03 VE must be switched on while holding its pairing button."
         case .short(let got, let want): return "The reply was cut short (\(got) of \(want) bytes). Try again."
         case .checksum: return "The reply was damaged (check value is wrong). Try again."
-        case .marker: return "The reply is not in the expected format. Check that the right car is selected."
+        case .marker: return "The reply is not in the expected format. Try again."
         case .notWritable: return "This app cannot write to this car, because it did not report a model and firmware version the app knows. Nothing was written."
         case .wrongCar(let name): return "This backup is from another car model (\(name))."
         case .carChanged: return "The car's settings are not the ones shown here. Nothing was written. Press Read car and try again."

@@ -21,9 +21,16 @@ Set the adapter to 3.3 V.
 The MA-030 EVO2 was read with the same adapter. The app detects which EVO2 model is connected.
 
 ## Use
-1. Hold the pairing button while switching the car on.
-2. Press **Read car**.
-3. Change settings or restore a backup, then press **Write to car…** and confirm.
+1. Switch the car on. For an MR-03 VE, hold the pairing button while doing so.
+2. Press **Read car**. The app recognises the car type.
+3. Name the car once. Save setups under it with **Save setup…**.
+4. Change settings, or pick a saved setup and press **Use on connected car…**. Then press **Write to car…** and confirm.
+
+**Factory settings…** fills in Kyosho's defaults for you to check before writing. EVO2 reverse timing is left alone, because its value depends on the radio.
+
+Each setting has a short tip on hover and an info button. The graphs show the direction of each effect, not measured values.
+
+Cars and setups are plain files in `~/Library/Application Support/Mini-Z Settings/Garage`, one folder per car.
 
 Before writing, the app reads the car again and saves a backup. Afterwards it reads the car back to check. Only named settings are changed, never calibration or unknown bytes.
 

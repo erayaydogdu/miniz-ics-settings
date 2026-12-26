@@ -172,18 +172,100 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         let m6 = WritableCar(maWire, evo2: true, fault: "noack")
         if case .different = try run(m6, ["Steering/Punch": 9, "Throttle/Starting punch": 15], shown: ma) { check(m6.writes.count == 1, "EVO2: no confirmation stops before the throttle write") } else { check(false, "EVO2 no confirmation") }
 
-        if CommandLine.arguments.count > 2 {   // picture of the window, drawn off screen
+        // Car type detection
+        check(try readAnyCar(port: pretendCar(ve), pause: 0.01).blocks == real.blocks, "an MR-03 VE is recognised without choosing it")
+        check(try readAnyCar(port: pretendCar(maWire), pause: 0.01).blocks == ma.blocks, "an MA-030 EVO2 is recognised without choosing it")
+        check(try readAnyCar(port: pretendCar(mr), pause: 0.01).carName == "MR-04 EVO2", "an MR-04 EVO2 is recognised without choosing it")
+        let w1 = WritableCar(ve), w2 = WritableCar(maWire, evo2: true)
+        _ = try readAnyCar(port: w1.path, pause: 0.01); _ = try readAnyCar(port: w2.path, pause: 0.01)
+        check(w1.writes.isEmpty && w2.writes.isEmpty, "detection never writes")
+        var cut = maWire; cut[0xC5] = Array(maWire[0xC5]!.prefix(17)); var hurt = maWire; hurt[0xC5]![3] ^= 1
+        for (r, want, what) in [([:], ICSError.noAnswer, "silent car"), (cut, .checksum, "EVO2 reply cut to VE length"), (hurt, .checksum, "damaged reply"), ([0xC5: [1, 2, 3]], .unknownCar(3), "unknown reply")] as [([UInt8: [UInt8]], ICSError, String)] {
+            do { _ = try readAnyCar(port: pretendCar(r), pause: 0.01); check(false, "detection: \(what)") }
+            catch { check(error as? ICSError == want, "detection: \(what) is reported, not guessed") }
+        }
+
+        // Explanations and graphs
+        let v10: Backup = { var x = ma; var i = x.bytes("info")!; i[9] = 0; i[15] &+= 0x11; x.blocks["info"] = hex(i); return x }()
+        for (b, n) in [(real, "VE"), (ma, "EVO2"), (v10, "EVO2 firmware 10"), (e, "old EVO")] {
+            let missing = b.fields.filter { b.help($0) == nil }.map(\.id)
+            check(missing.isEmpty, "\(n): every setting has an explanation \(missing)")
+        }
+        let wrongDefaults = [real, ma].flatMap { b in b.fields.filter { f in
+            guard case .choice(let c) = f.kind, let d = b.help(f)?.standard else { return false }
+            return !c.contains { $0.name == d } }.map(\.id) }
+        check(wrongDefaults.isEmpty, "defaults use the same words as the menus \(wrongDefaults)")
+        let shape = GraphShape(ma)
+        let moves = ["Throttle/Starting punch": UInt8(40), "Throttle/Motor time constant": 30, "Throttle/Curve": 10, "Throttle/Neutral brake": 60, "Throttle/Motor timing": 0x30,
+                     "Throttle/Motor type": 1, "Steering/Speed": 10, "Steering/Punch": 2, "Steering/Damping": 255, "Steering/Dead band": 9, "Steering/Power L": 50, "Steering/Power H": 10]
+        let still = try moves.filter { try GraphShape(ma.applying([$0.key: $0.value])) == shape }.map(\.key)
+        check(still.isEmpty, "changing a drawn setting redraws its graph \(still)")
+        let inRange = [real, ma].map(GraphShape.init).allSatisfy { g in (0...100).allSatisfy { i in let x = Double(i) / 100; return [g.rpm(x), g.angle(x), g.force(x)].allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 } } }
+        check(inRange, "graph lines stay inside the graph")
+
+        // Factory settings, compared with the byte tables in Kyosho's programs
+        let veTable: [String: [UInt8]] = ["steering": [90, 100, 255, 2, 2, 1, 255, 188, 68, 136, 120, 255, 44, 5, 90, 60],
+                                          "throttle": [90, 127, 197, 57, 0, 20, 50, 130, 25, 20, 100, 255, 14, 14, 10, 10]]
+        let vf = try real.applying(real.factoryEdits())
+        check(vf.fields.allSatisfy { vf.value($0) == veTable[$0.block]![$0.index] }, "VE factory settings match Kyosho's reset table")
+        let named = Set(veFields.map { "\($0.block)\($0.index)" })
+        check(["steering", "throttle"].allSatisfy { b in (0..<16).allSatisfy { named.contains("\(b)\($0)") || vf.bytes(b)![$0] == real.bytes(b)![$0] } }, "VE factory settings leave calibration alone")
+        let messy = try ma.applying(["Steering/Power L": 50, "Steering/Damping": 40, "Throttle/Curve": 245, "Throttle/Motor timing": 0x50, "Throttle/Motor type": 2, "Throttle/Reverse": 2,
+                                     "Throttle/Brake feeling": 20, "Throttle/Reverse timing": 17, "Gyro/Steering effect": 128, "Gyro/Throttle effect": 0])
+        let mf = try messy.applying(messy.factoryEdits())
+        check(mf.blocks == (try ma.applying(["Throttle/Starting punch": 10, "Throttle/Reverse timing": 17])).blocks, "EVO2 factory settings: Kyosho's values, reverse timing and calibration untouched")
+        check((try v10.factoryEdits()) == ["Throttle/Starting punch": 2], "EVO2 firmware 10 gets its own starting punch")
+        check((try? e.factoryEdits()) == nil, "no factory settings for a car that does not report its model")
+        let mw = WritableCar(maWire, evo2: true)
+        if case .verified = try run(mw, ma.factoryEdits(), shown: ma) { check(mw.mem[0xC6]![6] == 10, "EVO2 factory settings are written and verified") } else { check(false, "EVO2 factory write") }
+
+        // Garage, in a temporary folder
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("garage-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try Garage.automaticBackup(ma, in: tmp.appendingPathComponent("Backups"))
+        var g = Garage(root: tmp)
+        check(g.unsorted.count == 1 && g.cars.isEmpty, "garage: earlier backups show up as not sorted")
+        let awd = try g.addCar("AWD: blue/1", for: ma)
+        try g.move(g.matchingUnsorted(ma), to: awd)
+        check(g.unsorted.isEmpty && g.setups[awd.id]?.count == 1, "garage: matching backups move to the new car")
+        let u1 = try g.save(ma, name: "RCP", car: awd), u2 = try g.save(ma, name: "RCP", car: awd)
+        check(u1 != u2 && g.setups[awd.id]?.filter { !$0.automatic }.map(\.name) == ["RCP", "RCP 2"], "garage: the same name never overwrites a setup")
+        check(g.match(ma)?.id == awd.id && g.match(real) == nil, "garage: a car is recognised when read again")
+        _ = try g.addCar("Twin", for: ma)
+        check(g.match(ma) == nil, "garage: two cars with the same id are not guessed")
+        try g.rename(awd, to: "../Blue")
+        let top = Set(try FileManager.default.contentsOfDirectory(atPath: tmp.path))
+        check(g.cars.contains { $0.name == "../Blue" } && g.setups[awd.id]?.count == 3
+              && top == ["Backups", "Garage"], "garage: renaming keeps everything, inside the garage folder")
+        try g.move(g.setups[awd.id]!, to: Car(name: "x", kind: "MR-03 VE", idBlock: nil))
+        check(g.setups[awd.id]?.count == 3, "garage: a setup cannot move to another car model")
+
+        if CommandLine.arguments.count > 2 {   // pictures of the window, drawn off screen
             _ = NSApplication.shared
-            let store = Store(); store.load(file.deletingLastPathComponent().appendingPathComponent("ma030evo2_20261226.json"))
-            store.isCar = true; store.source = "Read from the car"; store.edits = ["Throttle/Starting punch": 15]
-            let root = ContentView(store: store)
-            let host = NSHostingView(rootView: root.background(Color(nsColor: .windowBackgroundColor)))
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 820), styleMask: [.titled], backing: .buffered, defer: false)
-            w.contentView = host
-            RunLoop.main.run(until: Date().addingTimeInterval(1))
-            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+            var sg = Garage(root: tmp.appendingPathComponent("shot"))
+            let blue = try sg.addCar("AWD blue", for: ma); _ = try sg.addCar("VE old", for: real)
+            _ = try sg.save(ma, name: "Factory", car: blue)
+            let rcp = try sg.save(ma.applying(["Steering/Power L": 40, "Steering/Punch": 8, "Throttle/Reverse timing": 17, "Throttle/Neutral brake": 10, "Throttle/Motor time constant": 30]), name: "RCP big track", car: blue)
+            func shot(_ view: some View, _ w: CGFloat, _ h: CGFloat, _ name: String) throws {
+                let host = NSHostingView(rootView: view.frame(width: w, height: h).background(Color(nsColor: .windowBackgroundColor)))
+                let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.titled], backing: .buffered, defer: false)
+                win.contentView = host
+                RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+                let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + name + ".png"))
+            }
+            let store = Store(garage: sg); store.showLive(ma)
+            store.live = try ma.applying(["Steering/Power L": 40, "Steering/Punch": 8]); store.fillFactory()
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "factory")
+            store.showLive(ma)
+            store.edits = ["Throttle/Starting punch": 40, "Throttle/Motor time constant": 30, "Steering/Punch": 4, "Steering/Power L": 50]
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "live")
+            store.edits = [:]; store.selection = .setup(rcp)
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "saved")
+            store.showLive(real)
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "ve")
+            try shot(HelpView(name: "Reverse timing", help: ma.help(ma.fields.first { $0.name == "Reverse timing" }!)!), 330, 300, "help")
         }
         exit(failures == 0 ? 0 : 1)
     }
