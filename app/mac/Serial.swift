@@ -68,20 +68,21 @@ enum WriteOutcome {
     case unknown(String)               // could not be read back
 }
 
-/// MR-03 VE only. Re-reads the car, saves that as a backup, writes only the blocks that change, then reads back.
+/// Re-reads the car, saves that as a backup, writes only the blocks that change, then reads back.
 /// Throws only while nothing has been written. A write is never repeated automatically.
-func writeCar(shown: Backup, edits: Edits, port path: String, pause: TimeInterval = 0.5, ackTimeout: TimeInterval = 1.5,
+func writeCar(shown: Backup, edits: Edits, port path: String, pause: TimeInterval = 0.8, ackTimeout: TimeInterval = 1.5,
               saveBackup: (Backup) throws -> Void) throws -> WriteOutcome {
-    guard shown.model == .ve else { throw ICSError.notWritable }
+    guard shown.writable else { throw ICSError.notWritable }
+    let model = shown.model
     let port = try SerialPort(path)
-    let now = try readCar(.ve, on: port, pause: pause)
+    let now = try readCar(model, on: port, pause: pause)
     let main = ["steering", "throttle"]
-    guard main.allSatisfy({ now.blocks[$0] == shown.blocks[$0] }) else { throw ICSError.carChanged }
+    guard now.carName == shown.carName, now.evo2Version == shown.evo2Version, main.allSatisfy({ now.meaning($0) == shown.meaning($0) }) else { throw ICSError.carChanged }
     let target = try now.applying(edits)
     var messages: [[UInt8]] = []
-    for (block, command) in [("steering", UInt8(0xD5)), ("throttle", UInt8(0xB5))] where target.blocks[block] != now.blocks[block] {
-        guard let body = target.bytes(block), let read = Model.ve.reads.first(where: { $0.block == block }) else { throw ICSError.badValue(block) }
-        try validate(body, read, .ve)
+    for (block, command) in [("steering", UInt8(0xD5)), ("throttle", UInt8(model == .ve ? 0xB5 : 0xD6))] where target.blocks[block] != now.blocks[block] {
+        guard let body = target.bytes(block), let read = model.reads.first(where: { $0.block == block }) else { throw ICSError.badValue(block) }
+        try validate(body, read, model)
         messages.append([command] + body)
     }
     guard !messages.isEmpty else { return .verified(now) }
@@ -97,8 +98,8 @@ func writeCar(shown: Backup, edits: Edits, port path: String, pause: TimeInterva
         if problem != nil { break }
     }
     do {
-        let after = try readCar(.ve, on: port, pause: pause)
-        return main.allSatisfy { after.blocks[$0] == target.blocks[$0] } ? .verified(after) : .different(after)
+        let after = try readCar(model, on: port, pause: pause)
+        return main.allSatisfy { after.meaning($0) == target.meaning($0) } ? .verified(after) : .different(after)
     } catch {
         return .unknown([problem, error.localizedDescription].compactMap { $0 }.joined(separator: " "))
     }

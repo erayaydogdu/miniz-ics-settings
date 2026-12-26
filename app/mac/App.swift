@@ -18,10 +18,10 @@ import UniformTypeIdentifiers
 
     static let backupFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Mini-Z Settings/Backups", isDirectory: true)
-    var editable: Bool { isCar && backup?.model == .ve }
+    var editable: Bool { isCar && backup?.writable == true }
     var changes: [(field: Field, old: UInt8, new: UInt8)] {
         guard let backup else { return [] }
-        return veFields.compactMap { f in
+        return backup.fields.compactMap { f in
             guard let new = edits[f.id], let old = backup.value(f) else { return nil }
             return (f, old, new)
         }
@@ -107,7 +107,7 @@ import UniformTypeIdentifiers
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HHmm"
         let p = NSSavePanel()
         p.allowedContentTypes = [.json]
-        p.nameFieldStringValue = "\(backup.model.rawValue)_\(f.string(from: backup.date)).json"
+        p.nameFieldStringValue = "\(backup.carName.components(separatedBy: " (")[0].replacingOccurrences(of: " ", with: "-"))_\(f.string(from: backup.date)).json"
         guard p.runModal() == .OK, let url = p.url else { return }
         do { try backup.encoded().write(to: url, options: .atomic); notice = "Saved \(url.lastPathComponent)" }
         catch { self.error = "Could not save: \(error.localizedDescription)" }
@@ -169,7 +169,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder private func value(_ group: Group, _ row: Row) -> some View {
-        if store.editable, let f = veFields.first(where: { $0.group == group.title && $0.name == row.name }), let old = store.backup?.value(f) {
+        if store.editable, let f = store.backup?.fields.first(where: { $0.group == group.title && $0.name == row.name }), !f.locked, let old = store.backup?.value(f) {
             FieldEditor(field: f, old: old, value: Binding(get: { store.edits[f.id] ?? old }, set: { store.set(f, $0) }))
                 .disabled(store.busy)
         } else { Text(row.value).bold() }
@@ -178,15 +178,15 @@ struct ContentView: View {
     private func settings(_ b: Backup) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(b.model.title).font(.title2.bold())
-                Text("\(store.source) · \(b.date.formatted(date: .abbreviated, time: .shortened))")
+                Text(b.carName).font(.title2.bold())
+                Text("\(store.source) · \(b.date.formatted(date: .abbreviated, time: .shortened))" + (b.evo2Version.map { " · firmware \($0)" } ?? ""))
                     .foregroundStyle(.secondary)
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(describe(b)) { group in
                         GroupBox(group.title) {
                             VStack(spacing: 8) {
                                 ForEach(group.rows) { row in
-                                    HStack { Text(row.name).foregroundStyle(.secondary); Spacer(minLength: 8); value(group, row) }
+                                    HStack { Text(row.name).help(b.fields.first { $0.group == group.title && $0.name == row.name }?.note ?? row.name).foregroundStyle(.secondary); Spacer(minLength: 8); value(group, row) }
                                 }
                             }.padding(6)
                         }
@@ -210,21 +210,28 @@ struct FieldEditor: View {
         HStack(spacing: 6) {
             if value != old { Circle().fill(.orange).frame(width: 7, height: 7).help("Was \(field.text(old))") }
             switch field.kind {
+            case .choice(let choices) where choices.count > 12:
+                let at = Binding(get: { choices.firstIndex { $0.value == value } ?? 0 }, set: { value = choices[$0].value })
+                number(at, 0...(choices.count - 1), text: field.text(value))
             case .choice(let choices):
                 Picker(field.name, selection: $value) {
                     if !field.allows(old) { Text(field.text(old)).tag(old) }
                     ForEach(choices, id: \.value) { Text($0.name).tag($0.value) }
                 }.labelsHidden().fixedSize().frame(width: 115, alignment: .trailing)
             case .range(let r):
-                if r.count > 20 {
-                    Slider(value: Binding(get: { Double(value) }, set: { value = UInt8($0.rounded()) }),
-                           in: Double(r.lowerBound)...Double(r.upperBound)).frame(width: 70)
-                }
-                Text("\(value)").bold().monospacedDigit().frame(minWidth: 26, alignment: .trailing)
-                Stepper(field.name, value: Binding(get: { Int(value) }, set: { value = UInt8($0) }),
-                        in: Int(r.lowerBound)...Int(r.upperBound)).labelsHidden()
+                number(Binding(get: { Int(value) }, set: { value = UInt8($0) }), Int(r.lowerBound)...Int(r.upperBound), text: "\(value)")
+            case .raw: Text("\(value)").bold()
             }
         }
+    }
+
+    @ViewBuilder private func number(_ v: Binding<Int>, _ r: ClosedRange<Int>, text: String) -> some View {
+        if r.count > 20 {
+            Slider(value: Binding(get: { Double(v.wrappedValue) }, set: { v.wrappedValue = Int($0.rounded()) }),
+                   in: Double(r.lowerBound)...Double(r.upperBound)).frame(width: 60)
+        }
+        Text(text).bold().monospacedDigit().frame(minWidth: 26, alignment: .trailing)
+        Stepper(field.name, value: v, in: r).labelsHidden()
     }
 }
 

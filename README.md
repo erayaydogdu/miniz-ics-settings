@@ -5,7 +5,8 @@ A small Mac app that reads and changes the ICS settings of Kyosho Mini-Z cars th
 | Car | Read | Write |
 |---|---|---|
 | MR-03 VE | Works on a real car | Works on a real car (one small write so far) |
-| MR-04 EVO2 / MA-030 EVO2 | Not tried on a real car yet | Blocked |
+| MA-030 EVO2 | Works on a real car | Works on a real car (one small write so far) |
+| MR-04 EVO2 | Not tried on a real car yet | Built, tested only on a simulated car |
 
 Not made or approved by Kyosho. Writing with an adapter not made by Kyosho could damage the car's board. Use at your own risk.
 
@@ -17,7 +18,7 @@ Set the adapter to 3.3 V.
 - Adapter GND to plug pin 4
 - Leave VCC, DTR and CTS unconnected
 
-The EVO2 plug wiring has not been checked.
+The MA-030 EVO2 was read with the same adapter. The app detects which EVO2 model is connected.
 
 ## Use
 1. Hold the pairing button while switching the car on.
@@ -37,6 +38,6 @@ app/mac/build.sh
 - `app/mac`: the Mac app and its tests
 - `app/PROTOCOL.md`: message formats and what each byte means
 - `app/probe.py`: read-only command-line reader
-- `backups`: an MR-03 VE settings backup, also used by the tests
+- `backups`: MR-03 VE and MA-030 EVO2 settings backups, also used by the tests
 - `esp32/miniz_reader`: early read-only ESP32 version, never tried on hardware; its EVO2 reading is out of date
 - `scripts`: helpers used to study the original programs

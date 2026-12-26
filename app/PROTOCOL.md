@@ -19,12 +19,12 @@ The Android app 'ICS SettingVE' 1.8 uses the same 9600 8N1 and the same commands
 | Action | Send | Reply after echo |
 |---|---|---|
 | Read throttle | C6 | 15 data + check byte |
-| Version / chassis (PC program only) | C7 | at least 12 bytes (reply byte 10 = version, 11 = chassis, counting the echo as 0) |
+| Version / chassis (PC program only) | C7 | 15 data + check byte (reply byte 10 = version, 11 = chassis: 0 = MR-04 EVO2, 1 = MA-030 EVO2, counting the echo as 0) |
 | Read steering | C5 | 19 data + check byte |
 | Write steering | D5 + 19 data + check byte | 06 |
 | Write throttle | D6 + 15 data + check byte | 06 |
 
-Read check byte = inverted low byte of the sum of the data bytes. The write check byte has not been verified yet.
+Read check byte = inverted low byte of the sum of the data bytes. The write check byte uses the same rule (confirmed in Kyosho's program and the Android app).
 The PC program stops at 20 bytes on C5; the Android app requires 21 (echo + 20).
 
 To do: map each data byte to a setting before any write support.
@@ -42,4 +42,13 @@ All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`descri
 ## Status (2026-12-26)
 - MR-03 VE read: works on the real car from the Mac app (FT232RL, one 1k resistor), values match the Android app.
 - MR-03 VE write: first small write on the real car from the Mac app worked (reported by the user, 2026-12-26). Both Kyosho's program and SettingVE send D5/B5 + 16 data + sum and expect echo + 06. Like Kyosho's program, the app re-reads the car and changes only the named settings; all other bytes stay as the car has them, also on restore.
-- EVO2: read untested on a real car. Write is blocked in the app.
+- MA-030 EVO2 read: works on the real car, including C7 (chassis 1, version byte 0x11). MR-04 EVO2: chassis 0 comes from Kyosho's program, not yet seen on a real car. EVO2 write: in the app for firmware 10 and 11. First small write on the real MA-030 (firmware 11) worked (reported by the user, 2026-12-26); MR-04 not tried yet.
+- EVO2 version: Kyosho's program counts it as the version byte minus 6 (0 means 10). From version 10, throttle data byte 7 is motor type (low 4 bits: 0 Free, 1 Red, 2 Blue, 3 Green) and motor timing (high 4 bits, 0 to 7). Before that it is maximum speed.
+- EVO2 starting punch (throttle data byte 6) is 0 to 100 in Kyosho's program; the Android app shows it on its own scale.
+
+## EVO2 write details (from Kyosho's program)
+- Order: D5 steering, wait for 06, about 800 ms, then D6 throttle, wait for 06.
+- If the throttle check byte would be C6 or C7 (the read commands), set bit 7 of throttle data byte 0 and recompute. Ignore that bit when reading.
+- Throttle data byte 0: bit 1 = reverse off, bit 2 = brushless. Byte 14 = brake feeling (1 to 87). Byte 3 = low voltage limit and byte 8 = brake constant have no control in Kyosho's program.
+- Reverse timing (byte 1) counts radio signals. Kyosho's 50/100/150/200/250/300/400/500/700 ms steps: MHS 18 36 54 71 89 108 143 179 250; ASF 6 13 19 25 31 38 50 63 88; Flysky 17 33 50 67 83 100 133 167 233.
+- Kyosho's defaults for version 11 match the new MA-030 except starting punch (10; the car has 14), reverse timing (the car has 33) and steering center (128; the car has 130).

@@ -1,11 +1,11 @@
 import Foundation
 
-// Message formats and byte meanings: see ../PROTOCOL.md. Writing exists for the MR-03 VE only.
+// Message formats and byte meanings: see ../PROTOCOL.md. Only named, unlocked fields can be written.
 
 enum Model: String, Codable, CaseIterable, Identifiable {
     case ve, evo2
     var id: String { rawValue }
-    var title: String { self == .ve ? "MR-03 VE" : "MR-04 EVO2 / MA-030 EVO2" }
+    var title: String { self == .ve ? "MR-03 VE" : "EVO2 (MR-04 or MA-030)" }
 
     var reads: [ReadCommand] {
         switch self {
@@ -15,6 +15,7 @@ enum Model: String, Codable, CaseIterable, Identifiable {
             ReadCommand(block: "throttle", byte: 0xA5, length: 18, required: true)]
         case .evo2: return [
             ReadCommand(block: "throttle", byte: 0xC6, length: 17, required: true),
+            ReadCommand(block: "info", byte: 0xC7, length: 17, required: false),
             ReadCommand(block: "steering", byte: 0xC5, length: 21, required: true)]
         }
     }
@@ -29,7 +30,7 @@ struct ReadCommand {
 
 enum ICSError: LocalizedError, Equatable {
     case port(String), silent, notEcho, noAnswer, short(Int, Int), checksum, marker, badFile(String)
-    case notWritable, carChanged, badValue(String)
+    case notWritable, wrongCar(String), carChanged, badValue(String)
     var errorDescription: String? {
         switch self {
         case .port(let why): return "Could not open the adapter: \(why)"
@@ -39,7 +40,8 @@ enum ICSError: LocalizedError, Equatable {
         case .short(let got, let want): return "The reply was cut short (\(got) of \(want) bytes). Try again."
         case .checksum: return "The reply was damaged (check value is wrong). Try again."
         case .marker: return "The reply is not in the expected format. Check that the right car is selected."
-        case .notWritable: return "Writing is only available for the MR-03 VE."
+        case .notWritable: return "This app cannot write to this car, because it did not report a model and firmware version the app knows. Nothing was written."
+        case .wrongCar(let name): return "This backup is from another car model (\(name))."
         case .carChanged: return "The car's settings are not the ones shown here. Nothing was written. Press Read car and try again."
         case .badValue(let name): return "The value for \(name) is not allowed. Nothing was written."
         case .badFile(let why): return "This backup cannot be used: \(why)"
@@ -70,6 +72,22 @@ struct Backup: Codable, Equatable {
     var model: Model
     var date: Date
     var blocks: [String: String]   // block name -> hex bytes, check byte included
+
+    /// The exact car, as it reports itself. EVO2 cars answer C7 with a firmware byte and a chassis byte.
+    var carName: String {
+        guard model == .evo2 else { return model.title }
+        switch bytes("info")?[10] {
+        case 0: return "MR-04 EVO2"
+        case 1: return "MA-030 EVO2"
+        case let n?: return "EVO2 (unknown chassis type \(n))"
+        case nil: return "EVO2 (the car did not report its model)"
+        }
+    }
+    /// Firmware version as Kyosho's program counts it; nil when the car does not report one.
+    var evo2Version: Int? {
+        guard model == .evo2, let raw = bytes("info")?[9] else { return nil }
+        return raw == 0 ? 10 : max(1, Int(raw) - 6)
+    }
 
     func bytes(_ block: String) -> [UInt8]? {
         guard let text = blocks[block] else { return nil }
@@ -106,30 +124,27 @@ struct Group: Identifiable, Equatable {
     var id: String { title }
 }
 
-private func pick(_ b: UInt8, _ names: [UInt8: String]) -> String { names[b] ?? "Unknown (\(b))" }
-private func level(_ b: UInt8, _ values: [UInt8]) -> String {
-    values.firstIndex(of: b).map { "\($0 + 1)" } ?? "Unknown (\(b))"
-}
-private func evo2Gyro(_ b: UInt8) -> String {   // 128 = off, 0 = full
-    b <= 128 ? "\(Int((Double(128 - Int(b)) * 100 / 128).rounded()))%" : "Unknown (\(b))"
-}
 
-/// One MR-03 VE setting: where it is stored and which values Kyosho's program allows.
+/// One setting: where it is stored and which values Kyosho's program allows.
 struct Field: Identifiable {
-    enum Kind { case choice([(value: UInt8, name: String)]), range(ClosedRange<UInt8>) }
+    enum Kind { case choice([(value: UInt8, name: String)]), range(ClosedRange<UInt8>), raw }
     let group: String, name: String, block: String, index: Int, kind: Kind
+    var mask: UInt8 = 0xFF        // for settings that share a byte
+    var locked = false            // shown, never written
+    var note: String? = nil
     var id: String { "\(group)/\(name)" }
 
     func allows(_ v: UInt8) -> Bool {
         switch kind {
         case .choice(let c): return c.contains { $0.value == v }
         case .range(let r): return r.contains(v)
+        case .raw: return false
         }
     }
     func text(_ v: UInt8) -> String {
         switch kind {
         case .choice(let c): return c.first { $0.value == v }?.name ?? "Unknown (\(v))"
-        case .range: return "\(v)"
+        case .range, .raw: return "\(v)"
         }
     }
 }
@@ -154,16 +169,62 @@ let veFields: [Field] = [
     Field(group: "Gyro", name: "Throttle gain", block: "steering", index: 15, kind: .range(1...255)),
 ]
 
+/// Gyro percent, stored as 128 (off) down to 0 (full).
+private let gyroPercent: Field.Kind = .choice((0...100).map { (UInt8(128 - Int((Double($0) * 1.28).rounded())), "\($0)%") })
+
+/// EVO2 settings. From version 10, throttle byte 7 holds motor type and timing; before that, maximum speed.
+func evo2Fields(version: Int) -> [Field] {
+    func f(_ g: String, _ n: String, _ b: String, _ i: Int, _ k: Field.Kind, mask: UInt8 = 0xFF, locked: Bool = false, note: String? = nil) -> Field {
+        Field(group: g, name: n, block: b, index: i, kind: k, mask: mask, locked: locked, note: note)
+    }
+    let motor = version >= 10
+        ? [f("Throttle", "Motor type", "throttle", 7, .choice([(0, "Free"), (1, "Red"), (2, "Blue"), (3, "Green")]), mask: 0x0F, note: "Rev limit for the fitted motor. Free means no limit."),
+           f("Throttle", "Motor timing", "throttle", 7, .choice((0...7).map { (UInt8($0 << 4), "\($0)") }), mask: 0xF0)]
+        : [f("Throttle", "Maximum speed", "throttle", 7, .choice([(19, "Low"), (14, "Normal"), (11, "Over")]))]
+    return [
+        f("Steering", "Power L", "steering", 0, levels([10, 20, 30, 40, 50]), note: "Steering force for small movements"),
+        f("Steering", "Power H", "steering", 1, levels([10, 50, 100, 200, 255]), note: "Steering force for large movements"),
+        f("Steering", "Speed", "steering", 2, .choice([(10, "1 (slow)"), (20, "2"), (30, "3"), (40, "4"), (255, "5 (fast)")])),
+        f("Steering", "Punch", "steering", 3, .range(1...20)),
+        f("Steering", "Dead band", "steering", 4, .range(0...10)),
+        f("Steering", "Damping", "steering", 5, .choice([(40, "Smooth"), (50, "Mid"), (150, "Mid-over"), (255, "Over")])),
+        f("Throttle", "Motor", "throttle", 0, .choice([(4, "Brushless"), (0, "Brushed")]), mask: 4, locked: true, note: "Locked: the wrong choice could damage the motor or board."),
+        f("Throttle", "Reverse", "throttle", 0, .choice([(0, "On"), (2, "Off")]), mask: 2),
+        f("Throttle", "Reverse timing", "throttle", 1, .range(1...255), note: "Counted in radio signals. With a Flysky radio each step is 3 ms, so 33 is about 100 ms."),
+        f("Throttle", "Neutral brake", "throttle", 2, levels([0, 10, 20, 40, 60])),
+        f("Throttle", "Brake feeling", "throttle", 14, .range(1...87)),
+        f("Throttle", "Motor time constant", "throttle", 4, levels([10, 15, 20, 25, 30])),
+        f("Throttle", "Curve", "throttle", 5, .choice([(245, "Negative"), (0, "Flat"), (10, "Positive")])),
+        f("Throttle", "Starting punch", "throttle", 6, .range(0...100)),
+    ] + motor + [
+        f("Throttle", "Neutral range", "throttle", 9, .choice([(2, "Narrow"), (4, "Mid"), (8, "Wide")])),
+        f("Throttle", "Battery limit", "throttle", 3, .raw, locked: true, note: "Kyosho's program has no control for this."),
+        f("Throttle", "Brake constant", "throttle", 8, .raw, locked: true, note: "Kyosho's program has no control for this."),
+        f("Gyro", "Steering effect", "steering", 10, gyroPercent),
+        f("Gyro", "Throttle effect", "throttle", 10, gyroPercent),
+    ]
+}
+
 typealias Edits = [String: UInt8]   // field id -> new value
 
 extension Backup {
-    func value(_ f: Field) -> UInt8? { bytes(f.block).flatMap { f.index < $0.count ? $0[f.index] : nil } }
+    var fields: [Field] { model == .ve ? veFields : evo2Fields(version: evo2Version ?? 1) }
 
-    /// Named settings in `other` that differ from this car. Calibration and unknown bytes are never copied.
+    /// EVO2 cars are written only when they report a chassis and firmware that Kyosho's program knows.
+    var writable: Bool {
+        guard model == .evo2 else { return true }
+        guard let chassis = bytes("info")?[10], let v = evo2Version else { return false }
+        return chassis <= 1 && (10...11).contains(v)
+    }
+
+    func value(_ f: Field) -> UInt8? { bytes(f.block).flatMap { f.index < $0.count ? $0[f.index] & f.mask : nil } }
+
+    /// Named settings in `other` that differ from this car. Calibration, locked and unknown bytes are never copied.
     func edits(toMatch other: Backup) throws -> Edits {
-        guard model == .ve, other.model == .ve else { throw ICSError.notWritable }
+        guard writable else { throw ICSError.notWritable }
+        guard other.carName == carName, other.evo2Version == evo2Version else { throw ICSError.wrongCar(other.carName) }
         var e = Edits()
-        for f in veFields {
+        for f in fields where !f.locked {
             guard let new = other.value(f), new != value(f) else { continue }
             guard f.allows(new) else { throw ICSError.badFile("its value for \(f.name) is not one this app can write.") }
             e[f.id] = new
@@ -171,53 +232,48 @@ extension Backup {
         return e
     }
 
-    /// The same data with the edits applied and check bytes recomputed.
+    /// The same data with the edits applied and check bytes recomputed. Blocks without edits stay as they are.
     func applying(_ edits: Edits) throws -> Backup {
-        guard model == .ve else { throw ICSError.notWritable }
-        var out = self
+        guard writable else { throw ICSError.notWritable }
+        var changed: [String: [UInt8]] = [:]
         for (id, v) in edits {
-            guard let f = veFields.first(where: { $0.id == id }), f.allows(v), var b = out.bytes(f.block) else { throw ICSError.badValue(id) }
-            b[f.index] = v
-            b[16] = b[..<16].reduce(0, &+)
-            out.blocks[f.block] = hex(b)
+            guard let f = fields.first(where: { $0.id == id }), !f.locked, f.allows(v), v & ~f.mask == 0,
+                  var b = changed[f.block] ?? bytes(f.block) else { throw ICSError.badValue(id) }
+            b[f.index] = b[f.index] & ~f.mask | v
+            changed[f.block] = b
+        }
+        var out = self
+        for (block, var b) in changed {
+            let last = b.count - 1
+            func sum() -> UInt8 { b[..<last].reduce(0, &+) }
+            if model == .ve {
+                b[last] = sum()
+            } else {
+                if block == "throttle" {
+                    // As Kyosho's program does: a check byte that equals a read command (C6, C7) is
+                    // avoided by setting the unused top bit of the first byte.
+                    b[0] &= 0x7F
+                    if [0xC6, 0xC7].contains(~sum()) { b[0] |= 0x80 }
+                }
+                b[last] = ~sum()
+            }
+            out.blocks[block] = hex(b)
         }
         return out
+    }
+
+    /// Block contents without the check byte and without the EVO2 helper bit, for comparing.
+    func meaning(_ block: String) -> [UInt8]? {
+        guard var b = bytes(block)?.dropLast() else { return nil }
+        if model == .evo2, block == "throttle" { b[0] &= 0x7F }
+        return Array(b)
     }
 }
 
 func describe(_ backup: Backup) -> [Group] {
-    guard let s = backup.bytes("steering"), let t = backup.bytes("throttle") else { return [] }
-    switch backup.model {
-    case .ve:
-        return ["Steering", "Throttle", "Gyro"].map { title in
-            Group(title: title, rows: veFields.filter { $0.group == title }.map {
-                Row(name: $0.name, value: $0.text($0.block == "steering" ? s[$0.index] : t[$0.index]))
-            })
-        }
-    case .evo2:
-        let punch = Int(t[6])
-        return [
-            Group(title: "Steering", rows: [
-                Row(name: "Power L", value: level(s[0], [10, 20, 30, 40, 50])),
-                Row(name: "Power H", value: level(s[1], [10, 50, 100, 200, 255])),
-                Row(name: "Speed", value: pick(s[2], [10: "1 (slow)", 20: "2", 30: "3", 40: "4", 255: "5 (fast)"])),
-                Row(name: "Punch", value: "\(s[3])"),
-                Row(name: "Dead band", value: "\(s[4])"),
-                Row(name: "Damping", value: pick(s[5], [40: "Smooth", 50: "Mid", 150: "Mid-over", 240: "Over", 255: "Over"]))]),
-            Group(title: "Throttle", rows: [
-                Row(name: "Motor", value: t[0] & 4 != 0 ? "Brushless" : "Brushed"),
-                Row(name: "Reverse", value: t[0] & 2 != 0 ? "Off" : "On"),
-                Row(name: "Reverse timing (raw)", value: "\(t[1])"),
-                Row(name: "Neutral brake", value: level(t[2], [0, 10, 20, 40, 60])),
-                Row(name: "Battery limit (raw)", value: "\(t[3])"),
-                Row(name: "Motor time constant", value: level(t[4], [10, 15, 20, 25, 30])),
-                Row(name: "Curve", value: pick(t[5], [245: "Negative", 0: "Flat", 10: "Positive"])),
-                Row(name: "Starting punch", value: punch >= 10 && punch % 10 == 0 ? "\((punch - 10) / 10)" : "Raw \(punch)"),
-                Row(name: "Maximum speed", value: pick(t[7], [34: "Low A", 29: "Low B", 24: "Low C", 19: "Low", 14: "Normal", 11: "Over"])),
-                Row(name: "Brake constant (raw)", value: "\(t[8])"),
-                Row(name: "Neutral range", value: pick(t[9], [2: "Narrow", 4: "Mid", 8: "Wide"]))]),
-            Group(title: "Gyro", rows: [
-                Row(name: "Steering effect", value: evo2Gyro(s[10])),
-                Row(name: "Throttle effect", value: evo2Gyro(t[10]))])]
+    ["Steering", "Throttle", "Gyro"].map { title in
+        Group(title: title, rows: backup.fields.filter { $0.group == title }.compactMap { f in
+            backup.value(f).map { Row(name: f.name, value: f.text($0)) }
+        })
     }
 }
