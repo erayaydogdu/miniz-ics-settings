@@ -73,7 +73,7 @@ The same help is in the app under **Help**. Still stuck? [Open an issue](https:/
 
 **Do I need Kyosho's ICS USB adapter?** No particular one is required, but it must show up as a serial port on your Mac. Kyosho's own adapter has not been tried yet.
 
-**Does it work with the MR-03 EVO, MR-03 Sports, MA-020 or Mini-Z Buggy?** Not tested. If the app does not recognise the car, it says so and writes nothing.
+**Does it work with the MR-03 EVO, MR-03 Sports, MA-020 or Mini-Z Buggy?** Not tested. The app may take such a car for one it knows, for example an MR-03 EVO for an MR-04 EVO2. Reading is fine, but do not write if the app shows a different model than your car.
 
 **Is there a Windows, iPhone or Android version?** No, only macOS.
 
