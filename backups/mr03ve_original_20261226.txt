@@ -1,4 +1,4 @@
-MR-03 VE original settings, read with SettingVE on 2026-12-26 (screenshots in ../screens)
+MR-03 VE original settings, read with SettingVE on 2026-12-26
 16 data bytes + check byte (+ one trailing byte as shown by the app)
 steering (C5): 5a ff ff 08 03 02 ff bc 44 88 78 ff 2c 05 b4 3c 84 84
 esc      (A5): 5a 7f c5 39 00 01 1e 82 19 1e 64 00 12 0b 0a 0c 46 46

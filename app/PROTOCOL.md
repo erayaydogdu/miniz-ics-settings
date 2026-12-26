@@ -29,7 +29,7 @@ The Android app 'ICS SettingVE' 1.8 uses the same 9600 8N1 and the same commands
 Read check byte = inverted low byte of the sum of the data bytes. The write check byte uses the same rule (confirmed in Kyosho's program and the Android app).
 The PC program stops at 20 bytes on C5; the Android app requires 21 (echo + 20).
 
-To do: map each data byte to a setting before any write support.
+
 
 ## EVO2 app 1.7 vs 1.9
 Message code is identical. One setting changed scale: throttle start punch (7th data byte of the D6 write). 1.7: value + 10. 1.9: value x 10 + 10. Use the 1.9 scale.
@@ -39,7 +39,7 @@ Steering (C5): 1 gain (ff=Strong), 2 speed (ff=Fast), 3 punch (8), 4 dead band (
 ESC (A5): 4 flag (00), 5 reverse timing (01="1"), 6 neutral brake (1e="1"), 7 battery save (82=Off), 9 motor time constant (1e="5"), 11 curve (00=Flat), 12 starting punch (12="5"), 13 max speed (0b=Over), 15 neutral range (0c=Wide).
 Other bytes: keep exactly as read. Only the values shown are known so far.
 
-All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`describe`). They come from Kyosho's programs and the Android apps. EVO2 values are untested on a real car; its reverse timing, battery limit and brake constant are shown raw.
+All known values for each setting, VE and EVO2, are in `mac/Core.swift` (`describe`). They come from Kyosho's programs and the Android apps. EVO2 reverse timing, battery limit and brake constant are shown raw.
 
 ## Status (2026-12-26)
 - MR-03 VE read: works on the real car from the Mac app (FT232RL, one 1k resistor), values match the Android app.

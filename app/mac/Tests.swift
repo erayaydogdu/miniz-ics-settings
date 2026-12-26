@@ -306,6 +306,23 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         ask.showLive(modded); check(ask.liveCar?.name == "First", "reading the same car again does not ask again")
         ask.showLive(twin); check(ask.liveCar == nil && ask.suggested?.name == "Second", "another car asks again")
 
+        // Sharing a setup file
+        let mine = Store(garage: Garage(root: tmp.appendingPathComponent("nine")))
+        mine.showLive(modded); mine.choose(first)
+        let file2 = tmp.appendingPathComponent("From a friend.json")
+        mine.export(to: file2)
+        let sent = try String(contentsOf: file2, encoding: .utf8)
+        let sentKeys = Set((try JSONSerialization.jsonObject(with: Data(sent.utf8)) as! [String: Any]).keys)
+        check(!sent.contains("First") && sentKeys == ["blocks", "date", "model"], "an exported file holds the settings, not the car's name")
+        mine.open(file2)
+        check(mine.foreign?.backup == modded && mine.error == nil, "a shared file opens")
+        let before = mine.garage.setups[first.id]?.count ?? 0
+        mine.add(mine.foreign!, to: mine.garage.cars.first { $0.id == first.id }!)
+        check(mine.garage.setups[first.id]?.count == before + 1 && mine.viewed?.name == "From a friend" && mine.foreign == nil, "a shared file can be kept in the garage")
+        mine.open(file.deletingLastPathComponent().appendingPathComponent("ma030evo2_20261226.json"))
+        mine.add(mine.foreign!, to: mine.garage.cars.first { $0.id == first.id }!)
+        check(mine.error != nil && mine.garage.setups[first.id]?.count == before + 1, "a shared file for another model is refused")
+
         // Messages must not stretch the window (0.9 pushed everything out of view when a red message appeared)
         _ = NSApplication.shared
         for (what, text) in [("no message", nil), ("a message", ICSError.noAnswer.localizedDescription), ("a very long message", String(repeating: "A long message. ", count: 40))] as [(String, String?)] {
@@ -356,6 +373,11 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "confirm")
             let failed = Store(garage: sg); failed.error = ICSError.noAnswer.localizedDescription
             try shot(HStack(spacing: 0) { Sidebar(store: failed).frame(width: 220); DetailView(store: failed) }, 1240, 900, "error")
+            try shot(WiringDrawing().padding(12), 594, 254, "wiring")
+            try shot(GuideView(), 680, 1300, "guide")
+            try shot(RiskNotice {}, 440, 270, "risk")
+            store.open(file.deletingLastPathComponent().appendingPathComponent("ma030evo2_20261226.json"))
+            try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "shared")
             store.showLive(real); store.suggested.map(store.choose)
             try shot(HStack(spacing: 0) { Sidebar(store: store).frame(width: 220); DetailView(store: store) }, 1240, 900, "ve")
             try shot(HelpView(name: "Reverse timing", help: ma.help(ma.fields.first { $0.name == "Reverse timing" }!)!), 330, 300, "help")

@@ -18,7 +18,7 @@ enum Prompt: Identifiable {
 }
 
 @MainActor final class Store: ObservableObject {
-    @Published var ports: [String] = []
+    @Published var ports: [Adapter] = []
     @Published var port = ""
     @Published var live: Backup?          // last reading of the connected car
     @Published var liveStale = false      // the car's settings are unknown after a failed check
@@ -60,7 +60,7 @@ enum Prompt: Identifiable {
     func refreshPorts() {
         let found = adapterPorts()
         if found != ports { ports = found }
-        if !found.contains(port) { port = found.first ?? "" }
+        if !found.contains(where: { $0.path == port }) { port = found.first?.path ?? "" }
     }
     private func attempt(_ work: () throws -> Void) {
         do { try work(); error = nil } catch { self.error = error.localizedDescription }
@@ -130,6 +130,24 @@ enum Prompt: Identifiable {
     func openPanel() {
         let p = NSOpenPanel(); p.allowedContentTypes = [.json]
         if p.runModal() == .OK, let url = p.url { open(url) }
+    }
+    /// A file from outside the garage, for example from another racer.
+    var foreign: SavedSetup? { viewed.flatMap { v in v.url == opened?.url && garage.car(of: v.url) == nil ? v : nil } }
+    func add(_ s: SavedSetup, to car: Car) {
+        attempt {
+            guard s.backup.carName == car.kind else { throw ICSError.wrongCar(s.backup.carName) }
+            let url = try garage.save(s.backup, name: s.name, car: car)
+            opened = nil; selection = .setup(url)
+            notice = "Added \(url.deletingPathExtension().lastPathComponent) to \(car.name)."
+        }
+    }
+    var exportName: String { viewed.map { $0.automatic ? "\($0.backup.carName) backup" : $0.name } ?? liveCar.map { "\($0.name) setup" } ?? "\(backup?.carName ?? "") setup" }
+    func export(to url: URL) { attempt { try backup?.encoded().write(to: url, options: .atomic); notice = "Exported \(url.lastPathComponent)." } }
+    func exportPanel() {
+        guard backup != nil else { return }
+        let p = NSSavePanel(); p.allowedContentTypes = [.json]; p.nameFieldStringValue = Garage.safe(exportName) + ".json"
+        if onLive, !edits.isEmpty { p.message = "This exports what is on the car now, without your unwritten changes." }
+        if p.runModal() == .OK, let url = p.url { export(to: url) }
     }
     var carForSaving: Car? { onLive ? liveCar : viewed.flatMap { garage.car(of: $0.url) } ?? backup.flatMap(garage.match) }
     func saveSetup() { prompt = carForSaving == nil ? .newCar(thenSave: true) : .saveSetup }
@@ -259,10 +277,12 @@ struct DetailView: View {
             HStack {
                 Circle().fill(store.port.isEmpty ? Color.orange : .green).frame(width: 9, height: 9)
                 if store.ports.count > 1 {
-                    Picker("Adapter", selection: $store.port) { ForEach(store.ports, id: \.self) { Text($0) } }.labelsHidden().frame(maxWidth: 260)
-                } else { Text(store.port.isEmpty ? "Plug in the USB adapter" : "Adapter connected").font(.callout).foregroundStyle(.secondary).help(store.port) }
+                    Picker("Adapter", selection: $store.port) { ForEach(store.ports) { Text($0.name).tag($0.path) } }.labelsHidden().frame(maxWidth: 260)
+                } else { Text(store.port.isEmpty ? "Plug in the USB adapter" : "Adapter connected").font(.callout).foregroundStyle(.secondary).help(store.ports.first?.name ?? "") }
                 Spacer()
-                Button("Save setup…") { store.saveSetup() }.disabled(store.backup == nil || (store.onLive && store.suggested != nil)).help("Saves these settings under a name in your garage")
+                HelpButton(title: "Help")
+                Button("Export…") { store.exportPanel() }.disabled(store.backup == nil).help("Saves this setup as a file to share with others")
+                Button("Save setup…") { store.saveSetup() }.disabled(store.backup == nil || store.foreign != nil || (store.onLive && store.suggested != nil)).help("Saves these settings under a name in your garage")
                 Button(store.busy ? "Working…" : "Read car") { store.read() }.buttonStyle(.borderedProminent).disabled(store.port.isEmpty)
             }.disabled(store.busy)
             if let error = store.error {
@@ -273,6 +293,7 @@ struct DetailView: View {
             if let b = store.backup { SettingsView(store: store, b: b) } else {
                 Text("Connect a car, then hold its pairing button while switching it on.\nThen press Read car.\nOr choose a saved setup on the left.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottom) { HelpButton(title: "Show the first steps").padding(.bottom, 24) }
             }
             if store.editable {
                 Divider()
@@ -295,6 +316,12 @@ struct DetailView: View {
             .onAppear { store.refreshPorts() }
             .onReceive(timer) { _ in if !store.busy { store.refreshPorts() } }
     }
+}
+
+struct HelpButton: View {
+    @Environment(\.openWindow) private var openWindow
+    let title: String
+    var body: some View { Button(title) { openWindow(id: "help") } }
 }
 
 struct SettingsView: View {
@@ -350,7 +377,16 @@ struct SettingsView: View {
                         Button("New car…") { store.prompt = .newCar(thenSave: false) }
                     }.fixedSize().disabled(store.busy)
                 }
-            } else { Text(store.viewed.map { $0.automatic ? "Automatic backup" : $0.name } ?? "").font(.title2.bold()) }
+            } else {
+                HStack {
+                    Text(store.viewed.map { $0.automatic ? "Automatic backup" : $0.name } ?? "").font(.title2.bold())
+                    if let s = store.foreign {
+                        let cars = store.garage.cars.filter { $0.kind == b.carName }
+                        Menu("Add to my garage") { ForEach(cars) { c in Button(c.name) { store.add(s, to: c) } } }
+                            .fixedSize().disabled(cars.isEmpty || store.busy).help(cars.isEmpty ? "Read and name your own \(b.carName) first" : "Keeps this setup under one of your cars")
+                    }
+                }
+            }
             Text([store.onLive ? (store.liveStale ? "Settings before the write" : "Read from the car") : store.viewed.flatMap { store.garage.car(of: $0.url)?.name } ?? "Not in your garage",
                   b.carName, b.date.formatted(date: .abbreviated, time: .shortened), b.evo2Version.map { "firmware \($0)" }].compactMap { $0 }.joined(separator: " · "))
                 .foregroundStyle(.secondary)

@@ -1,50 +1,90 @@
+<p align="center"><img src="docs/icon.png" width="128" alt=""></p>
+
 # Mini-Z Settings
 
-A small Mac app that reads and changes the ICS settings of Kyosho Mini-Z cars through an ordinary FT232RL USB serial adapter.
+A free Mac app that reads and changes the ICS settings of Kyosho Mini-Z cars. No Windows PC needed.
 
+![The settings of a car, with graphs](docs/settings.png)
+
+> [!WARNING]
+> This is a hobby project, not made or approved by Kyosho. Writing with an adapter not made by Kyosho could damage the car's board, and so could wrong wiring. Use it at your own risk.
+
+## What it does
+- Reads and writes steering, throttle and gyro settings, and finds the car's model by itself
+- Explains every setting and draws its effect as a graph
+- Keeps your cars and their setups in a garage
+- Fills in Kyosho's factory settings when you want to start over
+- Saves a backup before each write, and reads the car again afterwards to check it
+- Exports and opens setup files, so you can share them
+
+## Cars
 | Car | Read | Write |
 |---|---|---|
-| MR-03 VE | Works on a real car | Works on a real car (one small write so far) |
-| MA-030 EVO2 | Works on a real car | Works on a real car (one small write so far) |
-| MR-04 EVO2 | Works on a real car | Works on a real car (small test write) |
+| MR-03 VE | Works | Works |
+| MA-030 EVO2 | Works | Works |
+| MR-04 EVO2 | Works | Works |
 
-Not made or approved by Kyosho. Writing with an adapter not made by Kyosho could damage the car's board. Use at your own risk.
+Each was tried on one or two real cars. Other models are untested. If you try one, please [tell us how it went](https://github.com/erayaydogdu/miniz-settings/issues).
 
-## Wiring (MR-03 VE, 4-pin ICS plug)
-Set the adapter to 3.3 V.
+## Install
+You need macOS 14 or later. The app is built for Apple chip and Intel Macs, but has not been tried on an Intel Mac yet.
 
-- Adapter RXD to plug pin 2 (signal)
-- Adapter TXD through a 1k resistor to the same pin 2
-- Adapter GND to plug pin 4
-- Leave VCC, DTR and CTS unconnected
+1. Download the `.dmg` from [Releases](https://github.com/erayaydogdu/miniz-settings/releases) and open it.
+2. Drag **Mini-Z Settings** onto **Applications**.
+3. Open it. macOS blocks it the first time, because the app is not registered with Apple.
+4. Open **System Settings > Privacy & Security**, scroll down and press **Open Anyway**. You do this once.
 
-The MA-030 EVO2 was read with the same adapter. The app detects which EVO2 model is connected.
+## USB adapter
+Use any adapter that fits the car's one-wire ICS plug and shows up as a serial port on your Mac. The app lists every USB serial port it finds, whatever the brand or chip. Some adapters need a driver.
+
+Only a self-wired FT232RL board has been tried on real cars so far. If you want to build the same one, see [FT232RL wiring](docs/ft232rl.md).
 
 ## Use
-1. Plug the cable into the car, then hold the car's pairing button while switching it on. This is the same for every model.
-2. Press **Read car**. The app recognises the car type.
-3. Name the car once. Next time, confirm the car the app suggests. Save setups under it with **Save setup…**.
-4. Change settings, or pick a saved setup and press **Use on connected car…**. Then press **Write to car…** and confirm.
+1. Switch the car off and plug in the cable.
+2. Hold the car's **pairing button** while you switch it on. Every model needs this.
+3. Press **Read car**, then give the car a name. Next time, the app suggests which car it is and you confirm it.
 
-**Factory settings…** fills in Kyosho's defaults for you to check before writing. EVO2 reverse timing is left alone, because its value depends on the radio.
+   ![The app asks which car is connected](docs/confirm.png)
+4. Press **Save setup…** before you change anything, so you can always go back.
+5. Change settings, press **Write to car…** and check the list. Keep the car on and the cable still until the app says the settings match.
 
-Each setting has a short tip on hover and an info button. The graphs show the direction of each effect, not measured values.
+To load a saved setup, pick it on the left and press **Use on connected car…**. Orange numbers show what the car has now.
 
-Cars and setups are plain files in `~/Library/Application Support/Mini-Z Settings/Garage`, one folder per car.
+![A saved setup compared with the connected car](docs/compare.png)
 
-Before writing, the app reads the car again and saves a backup. Afterwards it reads the car back to check. Only named settings are changed, never calibration or unknown bytes.
+**Good to know**
+- A setup fits only the same model with the same firmware.
+- The app never changes the car's calibration or any byte it does not understand.
+- **Factory settings…** leaves EVO2 reverse timing alone, because Kyosho's value depends on the radio.
+- The graphs show the direction of each effect, not measured values.
+- Cars and setups are plain files in `~/Library/Application Support/Mini-Z Settings`.
 
-## Build
-Needs macOS 14 or later and Xcode's Swift tools. This runs the tests on a simulated car, then builds `app/Mini-Z Settings.app`:
+## Problems
+| Message | Try this |
+|---|---|
+| The car did not answer | Switch it off, then hold the pairing button while switching it on. Then check the plug and the batteries. |
+| Nothing came back, not even our own signal | The app expects to hear its own signal back on the one wire. Check the adapter's wiring. |
+| Plug in the USB adapter | Try another USB cable, since many only charge. Your adapter may need a driver. |
+
+The same help is in the app under **Help**. Still stuck? [Open an issue](https://github.com/erayaydogdu/miniz-settings/issues) with the message, your car and your adapter.
+
+## Build it yourself
+Needs Xcode. The first command runs the tests on a simulated car and builds the app. The second packs the `.dmg` into `dist`.
 
 ```bash
 app/mac/build.sh
 ```
 
-## Folders
-- `app/mac`: the Mac app and its tests
+```bash
+app/mac/dmg.sh
+```
+
+- `app/mac`: the app and its tests
 - `app/PROTOCOL.md`: message formats and what each byte means
 - `app/probe.py`: read-only command-line reader
-- `backups`: MR-03 VE and MA-030 EVO2 settings backups, also used by the tests
+- `backups`: settings read from real cars, used by the tests
 - `esp32/miniz_reader`: early read-only ESP32 version, never tried on hardware; its EVO2 reading is out of date
-- `scripts`: helpers used to study the original programs
+- `scripts`: helpers used to study the message format
+
+## License
+[MIT](LICENSE). Kyosho and Mini-Z are trademarks of Kyosho Corporation. This repo contains none of Kyosho's software.

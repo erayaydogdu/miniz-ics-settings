@@ -9,5 +9,6 @@ screens/
 build/
 obj/
 out/
+dist/
 bin/
 __pycache__/

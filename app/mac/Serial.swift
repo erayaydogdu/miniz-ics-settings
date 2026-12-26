@@ -1,8 +1,32 @@
 import Foundation
+import IOKit
+import IOKit.serial
 
-func adapterPorts() -> [String] {
-    ((try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? [])
-        .filter { $0.hasPrefix("cu.usbserial") }.sorted().map { "/dev/" + $0 }
+struct Adapter: Equatable, Identifiable {
+    let path: String, product: String?
+    var id: String { path }
+    var name: String {
+        let port = path.replacingOccurrences(of: "/dev/cu.", with: "")
+        return product.map { "\($0) (\(port))" } ?? port
+    }
+}
+
+/// Every serial port that belongs to a USB device, whatever chip or name it has. Bluetooth ports are left out.
+func adapterPorts() -> [Adapter] {
+    var found: io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kIOSerialBSDServiceValue), &found) == KERN_SUCCESS else { return [] }
+    defer { IOObjectRelease(found) }
+    var list: [Adapter] = []
+    while case let s = IOIteratorNext(found), s != 0 {
+        defer { IOObjectRelease(s) }
+        func above(_ key: String) -> Any? {
+            IORegistryEntrySearchCFProperty(s, kIOServicePlane, key as CFString, kCFAllocatorDefault, IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
+        }
+        guard above("idVendor") != nil,
+              let path = IORegistryEntryCreateCFProperty(s, kIOCalloutDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String else { continue }
+        list.append(Adapter(path: path, product: (above("USB Product Name") ?? above("kUSBProductString")) as? String))
+    }
+    return list.sorted { $0.path < $1.path }
 }
 
 final class SerialPort {
