@@ -9,7 +9,7 @@ import glob, os, select, sys, termios, time
 # name, command byte, total reply length including our own echoed byte
 READS = {
     "ve":   [("chassis", 0xE5, 18), ("steering", 0xC5, 18), ("esc", 0xA5, 18)],
-    "evo2": [("throttle", 0xC6, 17), ("version (C7)", 0xC7, 13),
+    "evo2": [("throttle", 0xC6, 17), ("version (C7)", 0xC7, 17),
              ("steering", 0xC5, 21)],
 }
 
@@ -50,7 +50,7 @@ def verdict(model, cmd, length, r):
         if cmd != 0xE5 and data[0] != 0x5A:
             return "checksum ok, but start marker is not 0x5A"
         return "OK (checksum matches)"
-    if cmd in (0xC5, 0xC6):  # EVO2 check byte: inverted sum of the data bytes
+    if cmd in (0xC5, 0xC6, 0xC7):  # EVO2 check byte: inverted sum of the data bytes
         if (~sum(r[1:length - 1]) & 0xFF) != r[length - 1]:
             return "checksum wrong"
         return "OK (checksum matches)"
