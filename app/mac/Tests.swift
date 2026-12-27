@@ -323,6 +323,31 @@ func evo(_ d: [UInt8]) -> [UInt8] { d + [~d.reduce(0, &+)] }
         mine.add(mine.foreign!, to: mine.garage.cars.first { $0.id == first.id }!)
         check(mine.error != nil && mine.garage.setups[first.id]?.count == before + 1, "a shared file for another model is refused")
 
+        // Saving an unassigned backup creates a car and moves the source before asking for a setup name.
+        for connected in [false, true] {
+            let root = tmp.appendingPathComponent("save-unassigned-\(connected)")
+            try Garage.automaticBackup(ma, in: root.appendingPathComponent("Backups"))
+            let st = Store(garage: Garage(root: root))
+            if connected { st.showLive(real) }
+            st.selection = .setup(st.garage.unsorted[0].url)
+            st.saveSetup()
+            guard let create = st.prompt, case .newCar(thenSave: true) = create else {
+                check(false, "saving an unassigned backup asks for a car")
+                continue
+            }
+            st.finish(create, "AWD", includeOld: true)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            guard let save = st.prompt, case .saveSetup = save, let car = st.garage.cars.first else {
+                check(false, "creating the car asks for a setup name")
+                continue
+            }
+            st.finish(save, "Track", includeOld: false)
+            let setups = st.garage.setups[car.id] ?? []
+            check(st.garage.unsorted.isEmpty && setups.contains { $0.automatic && $0.backup == ma }
+                  && setups.contains { !$0.automatic && $0.name == "Track" && $0.backup == ma },
+                  "the new car keeps the moved backup and a named copy (connected: \(connected))")
+        }
+
         // Messages must not stretch the window (0.9 pushed everything out of view when a red message appeared)
         _ = NSApplication.shared
         for (what, text) in [("no message", nil), ("a message", ICSError.noAnswer.localizedDescription), ("a very long message", String(repeating: "A long message. ", count: 40))] as [(String, String?)] {

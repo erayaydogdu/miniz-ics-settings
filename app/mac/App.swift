@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 enum Selection: Hashable { case live, setup(URL) }
 
 enum Prompt: Identifiable {
-    case newCar(thenSave: Bool), renameCar(Car), saveSetup, renameSetup(SavedSetup)
+    case newCar(thenSave: Bool), renameCar(Car), renameSetup(SavedSetup)
+    case saveSetup(Backup, Car, fromLive: Bool)
     var id: String {
         switch self {
         case .newCar: "newCar"
@@ -150,7 +151,11 @@ enum Prompt: Identifiable {
         if p.runModal() == .OK, let url = p.url { export(to: url) }
     }
     var carForSaving: Car? { onLive ? liveCar : viewed.flatMap { garage.car(of: $0.url) } ?? backup.flatMap(garage.match) }
-    func saveSetup() { prompt = carForSaving == nil ? .newCar(thenSave: true) : .saveSetup }
+    func saveSetup() {
+        guard let backup else { return }
+        if let car = carForSaving { prompt = .saveSetup(backup, car, fromLive: onLive) }
+        else { prompt = .newCar(thenSave: true) }
+    }
 
     func finish(_ p: Prompt, _ name: String, includeOld: Bool) {
         prompt = nil
@@ -158,19 +163,22 @@ enum Prompt: Identifiable {
             switch p {
             case .newCar(let thenSave):
                 guard let b = backup else { return }
+                let fromLive = onLive
                 let old = includeOld ? garage.matchingUnsorted(b) : []
                 let car = try garage.addCar(name, for: b)
                 if !old.isEmpty { try garage.move(old, to: car) }
                 if live?.idBlock == b.idBlock, live?.carName == b.carName { liveCar = car }
                 if viewed == nil && !onLive { selection = live == nil ? nil : .live }
-                if thenSave { DispatchQueue.main.async { self.prompt = .saveSetup } }
+                // Moving the selected backup invalidates its URL and can switch selection to the live car.
+                if thenSave {
+                    DispatchQueue.main.async { self.prompt = .saveSetup(b, car, fromLive: fromLive) }
+                }
             case .renameCar(let c):
                 let inside = viewed.flatMap { garage.car(of: $0.url) } == c
                 try garage.rename(c, to: name)
                 if liveCar?.id == c.id { liveCar = garage.cars.first { $0.id == c.id } }
                 if inside { selection = live == nil ? nil : .live }
-            case .saveSetup:
-                guard let b = backup, let car = carForSaving else { return }
+            case .saveSetup(let b, let car, _):
                 let url = try garage.save(b, name: name, car: car)
                 notice = "Saved \(url.deletingPathExtension().lastPathComponent) under \(car.name)."
             case .renameSetup(let s):
@@ -476,7 +484,7 @@ struct NameSheet: View {
         switch prompt {
         case .newCar: "Name this car"
         case .renameCar: "Rename car"
-        case .saveSetup: "Save setup for \(store.carForSaving?.name ?? "this car")"
+        case .saveSetup(_, let car, _): "Save setup for \(car.name)"
         case .renameSetup: "Rename setup"
         }
     }
@@ -486,7 +494,7 @@ struct NameSheet: View {
             Text(title).font(.headline)
             TextField(title, text: $name, prompt: Text({ if case .newCar = prompt { "For example: AWD blue" } else { "For example: RCP big track" } }())).onSubmit(done)
             if old > 0 { Toggle("Also move its \(old) automatic backups here", isOn: $includeOld) }
-            if case .saveSetup = prompt, store.onLive, !store.edits.isEmpty {
+            if case .saveSetup(_, _, true) = prompt, !store.edits.isEmpty {
                 Text("This saves what is on the car now, without your unwritten changes.").font(.callout).foregroundStyle(.secondary)
             }
             HStack { Spacer()
