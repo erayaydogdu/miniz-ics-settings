@@ -1,16 +1,19 @@
 import Foundation
+#if canImport(IOKit)
 import IOKit
 import IOKit.serial
+#endif
 
 struct Adapter: Equatable, Identifiable {
     let path: String, product: String?
     var id: String { path }
     var name: String {
-        let port = path.replacingOccurrences(of: "/dev/cu.", with: "")
+        let port = path.replacingOccurrences(of: "/dev/cu.", with: "").replacingOccurrences(of: "/dev/", with: "")
         return product.map { "\($0) (\(port))" } ?? port
     }
 }
 
+#if canImport(IOKit)
 /// Every serial port that belongs to a USB device, whatever chip or name it has. Bluetooth ports are left out.
 func adapterPorts() -> [Adapter] {
     var found: io_iterator_t = 0
@@ -28,16 +31,38 @@ func adapterPorts() -> [Adapter] {
     }
     return list.sorted { $0.path < $1.path }
 }
+#else
+/// Every serial port that belongs to a USB device, whatever chip or name it has. Built-in ports are left out.
+func adapterPorts(in folder: String = "/sys/class/tty") -> [Adapter] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+    return names.sorted().compactMap { name in
+        var dir = URL(fileURLWithPath: folder).appendingPathComponent(name).resolvingSymlinksInPath()
+        while dir.path != "/" {   // the USB device is one of the folders above the port
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent("idVendor").path) {
+                let product = try? String(contentsOf: dir.appendingPathComponent("product"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+                return Adapter(path: "/dev/\(name)", product: product)
+            }
+            dir.deleteLastPathComponent()
+        }
+        return nil
+    }
+}
+#endif
 
 final class SerialPort {
     private let fd: Int32
     init(_ path: String) throws {
         fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
-        guard fd >= 0 else { throw ICSError.port(String(cString: strerror(errno))) }
+        guard fd >= 0 else {
+            #if os(Linux)
+            if errno == EACCES { throw ICSError.port("your user is not allowed to use it yet. See USB adapter in Help.") }
+            #endif
+            throw ICSError.port(String(cString: strerror(errno)))
+        }
         var t = termios()
         guard tcgetattr(fd, &t) == 0 else { let e = errno; close(fd); throw ICSError.port(String(cString: strerror(e))) }
         cfmakeraw(&t)                                   // 8 data bits, no parity
-        t.c_cflag &= ~tcflag_t(CSTOPB | CRTSCTS)        // 1 stop bit, no flow control
+        t.c_cflag &= ~(tcflag_t(CSTOPB) | tcflag_t(CRTSCTS))   // 1 stop bit, no flow control
         t.c_cflag |= tcflag_t(CREAD | CLOCAL)
         cfsetspeed(&t, speed_t(B9600))
         guard tcsetattr(fd, TCSANOW, &t) == 0 else { let e = errno; close(fd); throw ICSError.port(String(cString: strerror(e))) }

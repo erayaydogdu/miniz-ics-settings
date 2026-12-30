@@ -148,6 +148,19 @@ struct Garage {
         }
         reload()
     }
-    mutating func trash(_ s: SavedSetup) throws { try fm.trashItem(at: s.url, resultingItemURL: nil); reload() }
-    mutating func trash(_ car: Car) throws { if let d = folders[car.id] { try fm.trashItem(at: d, resultingItemURL: nil) }; reload() }
+    mutating func trash(_ s: SavedSetup) throws { try moveToTrash(s.url); reload() }
+    mutating func trash(_ car: Car) throws { if let d = folders[car.id] { try moveToTrash(d) }; reload() }
+}
+
+/// Nothing is deleted for good: the file or folder goes to the desktop's own Trash.
+func moveToTrash(_ url: URL) throws {
+    #if os(Linux)
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/gio")
+    p.arguments = ["trash", "--", url.path]
+    try p.run(); p.waitUntilExit()
+    guard p.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+    #else
+    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    #endif
 }

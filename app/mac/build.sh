@@ -2,7 +2,7 @@
 # Builds "Mini-Z Settings.app" next to this script's parent folder, after the tests pass.
 set -euo pipefail
 cd "$(dirname "$0")"
-SRC="Core.swift Serial.swift Help.swift Graphs.swift Garage.swift Guide.swift App.swift"
+SRC="Core.swift Serial.swift Help.swift GraphShape.swift Graphs.swift Garage.swift Store.swift Guide.swift App.swift"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 APP="$TMP/Mini-Z Settings.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
